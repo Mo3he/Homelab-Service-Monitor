@@ -609,8 +609,20 @@ final class HomeViewModel: ObservableObject {
 
     // MARK: - Export / Import
 
+    /// Exports the service list WITHOUT credentials. Secrets live in the Keychain and must
+    /// never land in a shareable file. `username` is kept only for types where it is not a
+    /// secret (GitHub stores the repo path there).
     func exportJSON() -> Data? {
-        try? JSONEncoder().encode(services)
+        let sanitized = services.map { s -> Service in
+            var copy = s
+            copy.apiKey   = nil
+            copy.password = nil
+            if s.serviceType.authMode != .tokenWithRepo {
+                copy.username = nil
+            }
+            return copy
+        }
+        return try? JSONEncoder().encode(sanitized)
     }
 
     func importServices(from data: Data) -> Int {

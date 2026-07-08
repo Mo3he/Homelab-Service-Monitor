@@ -92,6 +92,7 @@
 		E93624339403ADE7770F55B1 /* PiholeIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9517BCF3608FBA1D18C1C6B9 /* PiholeIntegration.swift */; };
 		EDA56F579F8C139120D598B0 /* CopilotIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1032852EF5352F9A375137D /* CopilotIntegration.swift */; };
 		EE22FC22A673FB360E615F16 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F3FCDA6DC622272D35E314 /* NetworkMonitor.swift */; };
+		F201EACEC220CC7330696B13 /* DebouncedSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B9DC4868AD3ABBB9CF7EF86 /* DebouncedSaver.swift */; };
 		F7C199B9EAF51D9FF120B975 /* AdGuardIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABFC797EF5C602E689AAAB58 /* AdGuardIntegration.swift */; };
 		F9F69EE92770846B44BB1D5B /* ServiceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5F76A75F1DB8006C0243E4 /* ServiceDetailView.swift */; };
 		FE04FC229C179D9951714EB5 /* MenuBarStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04E52041966213219318843 /* MenuBarStatusView.swift */; };
@@ -149,6 +150,7 @@
 		583B49F5CD9248397C7B8D93 /* StatusIndicatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusIndicatorView.swift; sourceTree = "<group>"; };
 		59451E5ADC3FB571105756E7 /* ServiceMetric.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceMetric.swift; sourceTree = "<group>"; };
 		5A6B608AE5A0D7E65EAB1E70 /* OverallHealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverallHealthView.swift; sourceTree = "<group>"; };
+		5B9DC4868AD3ABBB9CF7EF86 /* DebouncedSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebouncedSaver.swift; sourceTree = "<group>"; };
 		5E20F3947DD6A5C9E987D1C9 /* HSMIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HSMIntents.swift; sourceTree = "<group>"; };
 		63F3FCDA6DC622272D35E314 /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
 		654455A090C0406644C4613C /* HSMWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HSMWidget.swift; sourceTree = "<group>"; };
@@ -309,6 +311,7 @@
 			children = (
 				6E94DB944116FD002106F773 /* BackgroundRefreshCoordinator.swift */,
 				5321897F9E91F9CA3400A524 /* CloudSettingsSync.swift */,
+				5B9DC4868AD3ABBB9CF7EF86 /* DebouncedSaver.swift */,
 				24F50E05559640132FC76E56 /* InsecureTrust.swift */,
 				659C5CAFF6CB19F1A42133D1 /* KeychainHelper.swift */,
 				51DECD25868086B8765E8841 /* NetworkDiscoveryService.swift */,
@@ -509,6 +512,7 @@
 				AEC4A6A8C0C17AA91EEC4267 /* CloudSettingsSync.swift in Sources */,
 				B361754AE81BA073AEC483F6 /* ContentView.swift in Sources */,
 				EDA56F579F8C139120D598B0 /* CopilotIntegration.swift in Sources */,
+				F201EACEC220CC7330696B13 /* DebouncedSaver.swift in Sources */,
 				2A4F9621D703B3CCC9859ED4 /* DemoMode.swift in Sources */,
 				7AD3E9E7697AF3B38AD3F053 /* DemoNavigator.swift in Sources */,
 				5BB45A06B9A74E799A0FD339 /* EventLogView.swift in Sources */,

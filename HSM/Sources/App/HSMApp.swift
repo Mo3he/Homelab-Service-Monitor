@@ -91,6 +91,9 @@ struct HSMApp: App {
                 .environmentObject(vm)
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                     LiveDataStore.shared.flushMetricsToDisk()
+                    UptimeStore.shared.flush()
+                    StatusHistoryStore.shared.flush()
+                    MetricHistoryStore.shared.flush()
                     scheduleBackgroundRefresh()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in

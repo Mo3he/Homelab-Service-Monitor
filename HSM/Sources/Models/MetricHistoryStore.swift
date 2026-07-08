@@ -37,7 +37,7 @@ final class MetricHistoryStore {
             history[key] = snaps
             dirty = true
         }
-        if dirty { save() }
+        if dirty { scheduleSave() }
     }
 
     // MARK: - Reading
@@ -79,6 +79,19 @@ final class MetricHistoryStore {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("metricHistory.json")
     }()
+
+    /// record() fires once per service per refresh cycle; coalesce the burst into a single
+    /// file write.
+    private lazy var saver = DebouncedSaver { [weak self] in self?.save() }
+
+    private func scheduleSave() {
+        saver.schedule()
+    }
+
+    /// Write pending snapshots immediately (app backgrounding / BG task about to suspend).
+    func flush() {
+        saver.flush()
+    }
 
     private func save() {
         guard let data = try? JSONEncoder().encode(history) else { return }

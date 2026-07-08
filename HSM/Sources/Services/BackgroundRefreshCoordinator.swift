@@ -208,6 +208,12 @@ enum BackgroundRefreshCoordinator {
             store.batchUpdate(pendingStoreUpdates)
         }
         live.applyBatch(liveData: newLiveData, metrics: newMetrics, errors: newErrors)
+        // The BG task completes right after this returns and the process may suspend —
+        // debounced saves would never fire, so flush everything now.
+        live.flushMetricsToDisk()
+        uptimeStore.flush()
+        historyStore.flush()
+        MetricHistoryStore.shared.flush()
         AppLogger.refresh.debug("Background refresh complete — \(pendingStoreUpdates.count) service(s) updated")
     }
 

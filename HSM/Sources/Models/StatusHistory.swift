@@ -30,7 +30,7 @@ final class StatusHistoryStore: ObservableObject {
         }
         if snaps.count > maxPerService { snaps.removeFirst(snaps.count - maxPerService) }
         history[serviceID] = snaps
-        save()
+        scheduleSave()
     }
 
     func clearAll() {
@@ -54,6 +54,19 @@ final class StatusHistoryStore: ObservableObject {
     func remove(serviceID: UUID) {
         history.removeValue(forKey: serviceID)
         save()
+    }
+
+    /// record() fires once per service per refresh cycle; coalesce the burst into a single
+    /// file write.
+    private lazy var saver = DebouncedSaver { [weak self] in self?.save() }
+
+    private func scheduleSave() {
+        saver.schedule()
+    }
+
+    /// Write pending snapshots immediately (app backgrounding / BG task about to suspend).
+    func flush() {
+        saver.flush()
     }
 
     private func save() {

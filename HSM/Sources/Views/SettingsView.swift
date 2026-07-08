@@ -121,7 +121,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Auto-Refresh")
                 } footer: {
-                    Text("Services are refreshed one at a time in sequence. Pull down on the home screen to refresh all immediately.")
+                    Text("Services are checked concurrently on this schedule. Pull down on the home screen to refresh all immediately.")
                 }
 
                 Section {
@@ -170,7 +170,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Data") {
+                Section {
                     if let data = vm.exportJSON() {
                         let jsonFile = JSONFile(data: data, filename: "hsm-services.json")
                         ShareLink(
@@ -222,6 +222,10 @@ struct SettingsView: View {
                     } message: {
                         Text("This removes all sparkline history and the status event log. This cannot be undone.")
                     }
+                } header: {
+                    Text("Data")
+                } footer: {
+                    Text("Exported files never include API keys or passwords — credentials stay in the Keychain and sync to your other devices via iCloud Keychain.")
                 }
 
                 Section("About") {

@@ -30,7 +30,7 @@ final class UptimeStore {
         list = list.filter { $0.timestamp > cutoff }
         if list.count > maxPerService { list = Array(list.suffix(maxPerService)) }
         records[serviceID] = list
-        save()
+        scheduleSave()
     }
 
     /// DEMO: insert a record with an explicit timestamp (used by `DemoMode` only).
@@ -61,6 +61,19 @@ final class UptimeStore {
     }
 
     // MARK: - Persistence (file-based)
+
+    /// record() fires once per service per refresh cycle, and each save rewrites the whole
+    /// store (up to 31 days × N services) — coalesce the burst into one write per cycle.
+    private lazy var saver = DebouncedSaver { [weak self] in self?.save() }
+
+    private func scheduleSave() {
+        saver.schedule()
+    }
+
+    /// Write pending records immediately (app backgrounding / BG task about to suspend).
+    func flush() {
+        saver.flush()
+    }
 
     private var fileURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!

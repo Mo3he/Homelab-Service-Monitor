@@ -23,7 +23,6 @@ final class LiveDataStore: ObservableObject {
     @Published var hiddenMetricLabels: [UUID: Set<String>] = [:]
 
     private let metricsStorageKey = "hsm.lastKnownMetrics"
-    private var saveTask: Task<Void, Never>?
 
     private init() {}
 
@@ -168,20 +167,15 @@ final class LiveDataStore: ObservableObject {
         return dir.appendingPathComponent("lastKnownMetrics.json")
     }()
 
+    private lazy var saver = DebouncedSaver { [weak self] in self?.writeMetricsFile() }
+
     private func saveMetrics() {
-        saveTask?.cancel()
-        saveTask = Task {
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            self.writeMetricsFile()
-        }
+        saver.schedule()
     }
 
     /// Write metrics to disk immediately (used when the app is about to background).
     func flushMetricsToDisk() {
-        saveTask?.cancel()
-        saveTask = nil
-        writeMetricsFile()
+        saver.flush()
     }
 
     private func writeMetricsFile() {
