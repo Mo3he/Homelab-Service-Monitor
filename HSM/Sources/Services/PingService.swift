@@ -20,8 +20,13 @@ actor PingService {
 
     private static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 5
-        config.timeoutIntervalForResource = 5
+        // Per-check budgets are set via request.timeoutInterval (user setting, 1-60s).
+        // The session-level values must not undercut them: timeoutIntervalForResource
+        // caps the TOTAL transfer regardless of the per-request value, so it has to be
+        // at least the largest configurable timeout or long user timeouts silently
+        // fail at the session cap.
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 60
         return URLSession(configuration: config,
                           delegate: InsecureTrustRegistry.shared,
                           delegateQueue: nil)

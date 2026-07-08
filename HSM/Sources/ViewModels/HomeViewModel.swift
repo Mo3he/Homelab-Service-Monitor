@@ -776,6 +776,7 @@ final class HomeViewModel: ObservableObject {
                         } else {
                             liveEntry.status = baseStatus
                         }
+                        self.live.consecutiveFailures[service.id] = 0
                     } catch {
                         // If connectivity dropped entirely while the check was in flight,
                         // preserve last-known status — the failure is the network's fault,
@@ -789,6 +790,16 @@ final class HomeViewModel: ObservableObject {
                         // TCP connections when suspending the app. Not a genuine outage.
                         if let ue = error as? URLError, ue.code == .cancelled || ue.code == .networkConnectionLost {
                             AppLogger.refresh.info("[BG] \(service.name, privacy: .public) ping cancelled/reset (transient), preserving previous status")
+                            return
+                        }
+                        // Honor "Retries Before Offline": only flip after N consecutive
+                        // failed cycles, same as checkAndFetch and the BG-task coordinator.
+                        let failures = (self.live.consecutiveFailures[service.id] ?? 0) + 1
+                        self.live.consecutiveFailures[service.id] = failures
+                        let retryThreshold = UserDefaults.standard.integer(forKey: "retryCountBeforeOffline")
+                        let threshold = retryThreshold > 0 ? retryThreshold : 1
+                        if failures < threshold {
+                            AppLogger.refresh.info("[BG] \(service.name, privacy: .public) failure \(failures)/\(threshold), not yet offline")
                             return
                         }
                         liveEntry.status = .offline
