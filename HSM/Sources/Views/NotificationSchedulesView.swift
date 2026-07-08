@@ -62,6 +62,14 @@ struct NotificationSchedulesView: View {
             .onAppear {
                 schedules = SummaryNotificationManager.shared.schedules
             }
+            .onReceive(NotificationCenter.default.publisher(for: CloudSettingsSync.didApplyRemoteChanges)) { note in
+                // Without this, editing a schedule while this sheet is open (e.g. after a
+                // remote sync landed from another device) would write this view's stale
+                // local copy back over UserDefaults, echoing the reverted set to iCloud.
+                guard let keys = note.userInfo?[CloudSettingsSync.changedKeysUserInfoKey] as? [String],
+                      keys.contains("hsm.summarySchedules") else { return }
+                schedules = SummaryNotificationManager.shared.schedules
+            }
         }
     }
 

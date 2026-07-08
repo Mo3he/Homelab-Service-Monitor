@@ -1,9 +1,25 @@
 import Foundation
 
 /// Stores per-metric alert rules and tracks previously-seen state to avoid duplicate notifications.
+/// Rules sync across devices via iCloud KV (last-writer-wins on the whole rule set);
+/// last-seen values/alert state are dedup bookkeeping and stay device-local.
 final class MetricAlertStore: ObservableObject {
     static let shared = MetricAlertStore()
-    private init() { load() }
+    private init() {
+        load()
+        NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: icloud, queue: .main
+        ) { [weak self] notification in
+            let reason = notification.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+            if reason == NSUbiquitousKeyValueStoreServerChange ||
+               reason == NSUbiquitousKeyValueStoreInitialSyncChange {
+                self?.adoptRemoteRulesIfNewer()
+            }
+        }
+        icloud.synchronize()
+        adoptRemoteRulesIfNewer()
+    }
 
     struct Rule: Codable, Equatable {
         enum Kind: String, Codable, CaseIterable {
@@ -28,6 +44,11 @@ final class MetricAlertStore: ObservableObject {
     private let legacyRulesKey = "hsm.metricAlertRules"
     private let lastValuesKey = "hsm.metricLastValues"
     private let lastAlertKey  = "hsm.metricLastAlertState"
+
+    private let icloud = NSUbiquitousKeyValueStore.default
+    private let cloudRulesKey   = "hsm.metricAlertRules.v2"
+    private let cloudRulesTsKey = "hsm.metricAlertRules.v2#ts"
+    private let localRulesTsKey = "hsm.cloudSync.ts.metricAlertRules"
 
     // "serviceID:label" -> rule
     @Published private(set) var rules: [String: Rule] = [:]
@@ -142,7 +163,47 @@ final class MetricAlertStore: ObservableObject {
     private func save() {
         if let data = try? JSONEncoder().encode(rules) {
             try? data.write(to: Self.rulesFileURL, options: .atomic)
+            // DemoMode seeds fake rules for App Store screenshots — never push those to the
+            // real iCloud KV store, where last-writer-wins could overwrite real rules on
+            // this account's other devices.
+            if !DemoMode.isEnabled {
+                let now = Date().timeIntervalSince1970
+                icloud.set(data, forKey: cloudRulesKey)
+                icloud.set(now, forKey: cloudRulesTsKey)
+                UserDefaults.standard.set(now, forKey: localRulesTsKey)
+                icloud.synchronize()
+            }
         }
+        saveLastValues()
+        saveLastState()
+    }
+
+    /// Adopts the iCloud copy of the rule set when it is newer than what this device
+    /// last wrote or adopted. Whole-set last-writer-wins keeps rule deletions in sync.
+    private func adoptRemoteRulesIfNewer() {
+        guard !DemoMode.isEnabled else { return }
+        let localTs = UserDefaults.standard.double(forKey: localRulesTsKey)
+        let remoteTs = icloud.double(forKey: cloudRulesTsKey)
+        guard remoteTs > localTs,
+              let data = icloud.data(forKey: cloudRulesKey),
+              let decoded = try? JSONDecoder().decode([String: Rule].self, from: data)
+        else { return }
+        if localTs == 0 && !rules.isEmpty {
+            // First sync on a device that already has rules (upgrade path): union the two
+            // sets instead of discarding local rules. On a key collision, keep the LOCAL
+            // rule — it's the one this device's user actually tuned; `remote` here is just
+            // whatever happened to reach iCloud first from another device, which is not a
+            // meaningful signal of "more recent" (there is no per-rule timestamp).
+            rules = rules.merging(decoded) { local, _ in local }
+            save()
+            return
+        }
+        rules = decoded
+        try? data.write(to: Self.rulesFileURL, options: .atomic)
+        UserDefaults.standard.set(remoteTs, forKey: localRulesTsKey)
+        // Drop dedup state for rules that no longer exist so it can't grow unbounded.
+        lastValues     = lastValues.filter     { rules[$0.key] != nil }
+        lastAlertState = lastAlertState.filter { rules[$0.key] != nil }
         saveLastValues()
         saveLastState()
     }

@@ -45,7 +45,9 @@ final class ServiceStore: ObservableObject {
 
     func add(_ service: Service) {
         AppLogger.store.debug("Adding service: \(service.name, privacy: .public)")
-        services.append(service)
+        var new = service
+        new.definitionRevision = Date()
+        services.append(new)
         save()
     }
 
@@ -67,9 +69,18 @@ final class ServiceStore: ObservableObject {
         save()
     }
 
+    /// `update()` is called both for real definition edits (AddServiceView's edit flow) and
+    /// for routine status refreshes (checkAndFetch writes latency/status through here too) —
+    /// so it must tell the two apart to know whether to bump `definitionRevision`.
     func update(_ service: Service) {
         guard let idx = services.firstIndex(where: { $0.id == service.id }) else { return }
-        services[idx] = service
+        var updated = service
+        if Self.normalizedForComparison(services[idx]) != Self.normalizedForComparison(updated) {
+            updated.definitionRevision = Date()
+        } else {
+            updated.definitionRevision = services[idx].definitionRevision
+        }
+        services[idx] = updated
         save()
     }
 
@@ -107,6 +118,17 @@ final class ServiceStore: ObservableObject {
 
     // MARK: - Persistence
 
+    /// Trusted-host set as of the last session reset. Sessions are only torn down when this
+    /// changes: save() runs after every status check, and invalidateAndCancel() on every save
+    /// kills in-flight checks and defeats TLS/connection reuse.
+    private var lastTrustedHosts: Set<String>?
+    /// Definitions (volatile status fields zeroed) as of the last iCloud push. Status checks
+    /// mutate only volatile fields, which must not each trigger a KV push — the KV store
+    /// throttles frequent writers. Compared as structs (not re-encoded) so a routine
+    /// status-only save stays cheap. Starts nil each launch, so the first save of a session
+    /// always pushes once even if nothing changed — acceptable, since it's a single push.
+    private var lastCloudDefinitions: [Service]?
+
     private func save() {
         AppLogger.store.debug("Saving \(self.services.count) service(s)")
         // Strip credentials before writing; push them to Keychain instead.
@@ -121,14 +143,47 @@ final class ServiceStore: ObservableObject {
         guard let data = try? encoder.encode(sanitized) else { return }
         // Write to UserDefaults (App Group suite when entitlements are active - see PAID_ACCOUNT above)
         defaults.set(data, forKey: key)
-        // Keep the TLS-trust registry in sync so sessions know which hosts are user-trusted.
-        // Also invalidate URLSession instances so iOS cannot resume a cached TLS session
-        // from a time when allowSelfSignedCert was enabled, bypassing the auth challenge.
+        syncTrustRegistryIfChanged()
+        // Push to iCloud only when service definitions changed. The payload still carries the
+        // volatile fields — this gates WHEN we push, not what. mergeFromiCloud resolves
+        // conflicts using `definitionRevision`, NOT these volatile fields, so a device that
+        // simply checks a service more often never "wins" a definition merge by accident.
+        let definitions = Self.definitionsOnly(sanitized)
+        if definitions != lastCloudDefinitions {
+            lastCloudDefinitions = definitions
+            icloud.set(data, forKey: key)
+            icloud.synchronize()
+        }
+    }
+
+    /// Reloads the TLS-trust registry and invalidates URLSessions, but only when the set of
+    /// user-trusted hosts actually changed. The session reset is a security requirement:
+    /// iOS must not resume a cached TLS session from a time when allowSelfSignedCert was
+    /// enabled, bypassing the auth challenge.
+    private func syncTrustRegistryIfChanged() {
+        let trustedHosts = Set(services.filter(\.allowSelfSignedCert).map { $0.host.lowercased() })
+        guard trustedHosts != lastTrustedHosts else { return }
+        lastTrustedHosts = trustedHosts
         InsecureTrustRegistry.shared.reload(from: services)
         Task { await PingService.shared.resetSessions() }
         IntegrationHTTP.resetSession()
-        icloud.set(data, forKey: key)
-        icloud.synchronize()
+    }
+
+    /// Zeroes volatile status fields so two services/lists compare equal iff their
+    /// user-editable definitions are the same. Used both to gate iCloud pushes and (per-service)
+    /// inside `update()` to decide whether an edit actually touched the definition.
+    private static func normalizedForComparison(_ s: Service) -> Service {
+        var copy = s
+        copy.status             = .unknown
+        copy.lastChecked        = nil
+        copy.latencyMs          = nil
+        copy.httpStatusCode     = nil
+        copy.definitionRevision = nil
+        return copy
+    }
+
+    private static func definitionsOnly(_ list: [Service]) -> [Service] {
+        list.map(normalizedForComparison)
     }
 
     private func mergeFromiCloud() {
@@ -144,8 +199,12 @@ final class ServiceStore: ObservableObject {
 
             if let localIdx = merged.firstIndex(where: { $0.id == remoteService.id }) {
                 let local = merged[localIdx]
+                // Resolve using `definitionRevision`, NOT `lastChecked`: lastChecked advances
+                // on every status poll independent of definition edits, so a device that
+                // simply checks a service more often would otherwise always "win" and starve
+                // definition edits made on other devices.
                 let useRemote: Bool
-                switch (local.lastChecked, remoteService.lastChecked) {
+                switch (local.definitionRevision, remoteService.definitionRevision) {
                 case (.none, .some): useRemote = true
                 case (.some, .none): useRemote = false
                 case (.some(let l), .some(let r)): useRemote = r > l
@@ -164,11 +223,16 @@ final class ServiceStore: ObservableObject {
             }
         }
         services = merged
+        // A remote merge can introduce or remove trusted hosts — keep the registry current.
+        syncTrustRegistryIfChanged()
         let sanitized = merged.map { s -> Service in
             var copy = s; copy.apiKey = nil; copy.username = nil; copy.password = nil; return copy
         }
         if let data = try? encoder.encode(sanitized) {
             defaults.set(data, forKey: key)
+            // Local now matches the cloud; record that so the next status-only save
+            // doesn't echo a push back.
+            lastCloudDefinitions = Self.definitionsOnly(sanitized)
         }
     }
 

@@ -60,7 +60,7 @@ Cloud services skip the TCP/HTTP ping entirely and derive their status from whet
 
 ### Data
 - Credentials stored securely in the system Keychain with iCloud Keychain sync enabled, so API keys and passwords are available across your own devices without ever leaving Apple's secure enclave
-- iCloud KV sync for the service list across devices
+- iCloud KV sync for configuration across devices: service list, metric alert rules, summary notification schedules, app settings, and view customization (group/metric ordering, hidden metrics). Device-specific settings (appearance, biometric lock, background refresh cadence) stay local
 - Export services as JSON
 - Export uptime report as a self-contained HTML file
 - Import services from JSON

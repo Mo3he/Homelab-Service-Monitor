@@ -97,6 +97,42 @@ final class HomeViewModel: ObservableObject {
         eventStore.$events
             .assign(to: \.events, on: self)
             .store(in: &cancellables)
+
+        // When iCloud sync applies remote view customization (group/metric order, hidden
+        // metrics), reload the in-memory caches so it takes effect without a relaunch.
+        NotificationCenter.default.addObserver(
+            forName: CloudSettingsSync.didApplyRemoteChanges,
+            object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let keys = notification.userInfo?[CloudSettingsSync.changedKeysUserInfoKey] as? [String],
+                  !Set(keys).isDisjoint(with: ["hsm.groupOrder", "hsm.metricOrder", "hsm.hiddenMetrics"])
+            else { return }
+            Task { @MainActor in self?.reloadViewPreferences() }
+        }
+    }
+
+    /// Re-reads view-customization keys from UserDefaults into the in-memory caches.
+    /// Assigns caches directly (not the computed setters) so nothing echoes back to disk.
+    private func reloadViewPreferences() {
+        groupOrderCache = UserDefaults.standard.stringArray(forKey: groupOrderKey) ?? []
+        if let data = UserDefaults.standard.data(forKey: metricOrderKey),
+           let dict = try? JSONDecoder().decode([String: [String]].self, from: data) {
+            metricOrderCache = dict
+        } else {
+            metricOrderCache = [:]
+        }
+        if let data = UserDefaults.standard.data(forKey: hiddenMetricsKey),
+           let dict = try? JSONDecoder().decode([String: [String]].self, from: data) {
+            hiddenMetricsCache = dict
+        } else {
+            hiddenMetricsCache = [:]
+        }
+        var labels: [UUID: Set<String>] = [:]
+        for (keyStr, hidden) in hiddenMetricsCache {
+            if let id = UUID(uuidString: keyStr) { labels[id] = Set(hidden) }
+        }
+        live.hiddenMetricLabels = labels
+        objectWillChange.send()
     }
 
     /// Mirrors `StatusEventStore.events` so existing views (`EventLogView(vm:)`) keep

@@ -32,6 +32,12 @@ struct Service: Identifiable, Codable, Hashable {
     /// Subnet prefix this service lives on (e.g. "192.168.1"). Only checked when device
     /// IP matches this prefix; ignored if nil (any local network).
     var homeNetwork: String?
+    /// Bumped to the current time whenever a user-editable field changes (see
+    /// `ServiceStore.bumpDefinitionRevision`). Used ONLY to resolve which device's copy of a
+    /// service's definition wins during iCloud merge — deliberately separate from `lastChecked`,
+    /// which advances on every status poll and would otherwise make the device that checks a
+    /// service most often always "win", starving definition edits made on other devices.
+    var definitionRevision: Date?
 
     // Explicit CodingKeys so that adding new optional fields never breaks
     // decoding of older stored data (missing keys decode as nil).
@@ -41,7 +47,7 @@ struct Service: Identifiable, Codable, Hashable {
         case status, lastChecked, latencyMs, httpStatusCode
         case checkInterval, notificationsEnabled
         case allowSelfSignedCert, customPingPath, latencyDegradedMs
-        case customIcon, failoverHost, homeNetwork
+        case customIcon, failoverHost, homeNetwork, definitionRevision
     }
 
     init(id: UUID = UUID(), name: String, host: String, port: Int, scheme: ServiceScheme = .http,
@@ -90,6 +96,7 @@ struct Service: Identifiable, Codable, Hashable {
         customIcon           = try c.decodeIfPresent(String.self,   forKey: .customIcon)
         failoverHost         = try c.decodeIfPresent(String.self,   forKey: .failoverHost)
         homeNetwork          = try c.decodeIfPresent(String.self,   forKey: .homeNetwork)
+        definitionRevision   = try c.decodeIfPresent(Date.self,     forKey: .definitionRevision)
     }
 
     var url: URL? {

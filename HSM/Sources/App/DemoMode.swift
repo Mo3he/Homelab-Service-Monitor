@@ -7,7 +7,9 @@ import Foundation
 /// Toggle `isEnabled` to false to ship; the call sites are guarded so it costs nothing at runtime.
 @MainActor
 enum DemoMode {
-    static let isEnabled = false
+    // A hardcoded constant, not actor-isolated state — nonisolated so non-@MainActor types
+    // (e.g. MetricAlertStore) can check it without hopping actors.
+    nonisolated static let isEnabled = false
 
     private static var didSeed = false
 

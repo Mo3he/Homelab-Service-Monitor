@@ -63,7 +63,12 @@ struct HSMApp: App {
 
         // Demo mode: seeds realistic fake services for App Store screenshots.
         // No-op when DemoMode.isEnabled is false.
-        MainActor.assumeIsolated { DemoMode.seedIfNeeded() }
+        MainActor.assumeIsolated {
+            DemoMode.seedIfNeeded()
+            // Mirror settings / schedules / view prefs to iCloud KV. Skipped in demo
+            // mode so screenshot data never pollutes the user's real iCloud values.
+            if !DemoMode.isEnabled { CloudSettingsSync.shared.start() }
+        }
 
         BGTaskScheduler.shared.register(forTaskWithIdentifier: bgTaskID, using: nil) { task in
             guard let refreshTask = task as? BGAppRefreshTask else { return }
