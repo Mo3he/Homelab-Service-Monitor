@@ -58,7 +58,8 @@ struct HSMApp: App {
             "historyRetentionDays": 0,
             "globalRecoveryNotificationsEnabled": true,
             "requestTimeoutSeconds": 5.0,
-            "retryCountBeforeOffline": 1
+            "retryCountBeforeOffline": 1,
+            "icloudSyncEnabled": true
         ])
 
         // Demo mode: seeds realistic fake services for App Store screenshots.

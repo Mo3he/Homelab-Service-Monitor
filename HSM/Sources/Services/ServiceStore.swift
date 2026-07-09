@@ -32,7 +32,7 @@ final class ServiceStore: ObservableObject {
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
             object: icloud, queue: .main
         ) { [weak self] notification in
-            guard let self else { return }
+            guard let self, UserDefaults.standard.bool(forKey: "icloudSyncEnabled") else { return }
             let reason = notification.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
             if reason == NSUbiquitousKeyValueStoreServerChange ||
                reason == NSUbiquitousKeyValueStoreInitialSyncChange {
@@ -110,6 +110,16 @@ final class ServiceStore: ObservableObject {
         save()
     }
 
+    /// Forces an immediate two-way reconcile with iCloud. Called when the user flips the
+    /// "iCloud Sync" toggle back on, so this device catches up right away instead of waiting
+    /// for the next status check (which is what would otherwise trigger the next `save()`)
+    /// or the next externally-triggered change notification.
+    func resyncWithiCloud() {
+        icloud.synchronize()
+        mergeFromiCloud()
+        save()
+    }
+
     /// DEMO: replaces the in-memory list without writing to Keychain or UserDefaults.
     /// Used only by `DemoMode` for App Store screenshots.
     func replaceForDemo(_ list: [Service]) {
@@ -148,11 +158,17 @@ final class ServiceStore: ObservableObject {
         // volatile fields — this gates WHEN we push, not what. mergeFromiCloud resolves
         // conflicts using `definitionRevision`, NOT these volatile fields, so a device that
         // simply checks a service more often never "wins" a definition merge by accident.
-        let definitions = Self.definitionsOnly(sanitized)
-        if definitions != lastCloudDefinitions {
-            lastCloudDefinitions = definitions
-            icloud.set(data, forKey: key)
-            icloud.synchronize()
+        //
+        // While the user has iCloud Sync disabled, `lastCloudDefinitions` is deliberately
+        // left stale (not updated) so the accumulated diff is detected and pushed the moment
+        // sync is re-enabled, rather than being silently absorbed as "no change."
+        if UserDefaults.standard.bool(forKey: "icloudSyncEnabled") {
+            let definitions = Self.definitionsOnly(sanitized)
+            if definitions != lastCloudDefinitions {
+                lastCloudDefinitions = definitions
+                icloud.set(data, forKey: key)
+                icloud.synchronize()
+            }
         }
     }
 

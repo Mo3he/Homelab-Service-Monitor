@@ -166,7 +166,7 @@ final class MetricAlertStore: ObservableObject {
             // DemoMode seeds fake rules for App Store screenshots — never push those to the
             // real iCloud KV store, where last-writer-wins could overwrite real rules on
             // this account's other devices.
-            if !DemoMode.isEnabled {
+            if !DemoMode.isEnabled && UserDefaults.standard.bool(forKey: "icloudSyncEnabled") {
                 let now = Date().timeIntervalSince1970
                 icloud.set(data, forKey: cloudRulesKey)
                 icloud.set(now, forKey: cloudRulesTsKey)
@@ -181,7 +181,7 @@ final class MetricAlertStore: ObservableObject {
     /// Adopts the iCloud copy of the rule set when it is newer than what this device
     /// last wrote or adopted. Whole-set last-writer-wins keeps rule deletions in sync.
     private func adoptRemoteRulesIfNewer() {
-        guard !DemoMode.isEnabled else { return }
+        guard !DemoMode.isEnabled, UserDefaults.standard.bool(forKey: "icloudSyncEnabled") else { return }
         let localTs = UserDefaults.standard.double(forKey: localRulesTsKey)
         let remoteTs = icloud.double(forKey: cloudRulesTsKey)
         guard remoteTs > localTs,
@@ -206,6 +206,14 @@ final class MetricAlertStore: ObservableObject {
         lastAlertState = lastAlertState.filter { rules[$0.key] != nil }
         saveLastValues()
         saveLastState()
+    }
+
+    /// Forces an immediate two-way reconcile with iCloud. Called when the user flips the
+    /// "iCloud Sync" toggle back on, so this device catches up right away.
+    func resyncWithiCloud() {
+        icloud.synchronize()
+        adoptRemoteRulesIfNewer()
+        save()
     }
 
     private func saveLastValues() {

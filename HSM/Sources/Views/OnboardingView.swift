@@ -36,6 +36,12 @@ struct OnboardingView: View {
             "Stay Notified",
             "Background refreshes run every 15 minutes. If a service goes offline you'll get a notification straight away."
         ),
+        (
+            "icloud",
+            .cyan,
+            "Sync Across Devices",
+            "Your services, metric alerts, notification schedules, and settings sync automatically via iCloud. Credentials always stay in Keychain. Turn it off anytime in Settings."
+        ),
     ]
 
     var body: some View {

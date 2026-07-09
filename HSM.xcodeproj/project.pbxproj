@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0490474F62791DAA55E6714D /* MetricDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 026A68ED59A510D633407224 /* MetricDetailSheet.swift */; };
+		0763BD2F95CA1E78F71A6B9C /* ICloudSyncAnnouncementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0249975A90AEB4CBD7705DBE /* ICloudSyncAnnouncementView.swift */; };
 		088900E7A663478C7E1524D1 /* HSMWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 654455A090C0406644C4613C /* HSMWidget.swift */; };
 		0B18CE286BE09FE5C112B452 /* HSMIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E20F3947DD6A5C9E987D1C9 /* HSMIntents.swift */; };
 		0EC42BAB9B60DAA1E529BB19 /* SynologyIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84343575BBC3529A7E2CFA84 /* SynologyIntegration.swift */; };
@@ -124,6 +125,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0249975A90AEB4CBD7705DBE /* ICloudSyncAnnouncementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudSyncAnnouncementView.swift; sourceTree = "<group>"; };
 		026A68ED59A510D633407224 /* MetricDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricDetailSheet.swift; sourceTree = "<group>"; };
 		05ED76092B1CA3D49861C70C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0703CD88B80182F51CD704E5 /* JellyfinIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinIntegration.swift; sourceTree = "<group>"; };
@@ -269,6 +271,7 @@
 				2EC017E15EB2A462C59D5DE0 /* AppIconView.swift */,
 				92A43D5BA65F550173ACC407 /* EventLogView.swift */,
 				C8566D1757C492E99C0B3C34 /* HomeView.swift */,
+				0249975A90AEB4CBD7705DBE /* ICloudSyncAnnouncementView.swift */,
 				8BC0090205C9FD4B13AE4C95 /* IconPickerView.swift */,
 				BE49EE3A33CCBB2712120DD2 /* iPadDetailView.swift */,
 				86FB66368EBA32D50FE15A59 /* iPadRootView.swift */,
@@ -527,6 +530,7 @@
 				A178C68654029EDB792FB2C7 /* HomeAssistantIntegration.swift in Sources */,
 				721C12DCBB7C7C1FC38D6542 /* HomeView.swift in Sources */,
 				8815DFDA81ACCD777305D4EF /* HomeViewModel.swift in Sources */,
+				0763BD2F95CA1E78F71A6B9C /* ICloudSyncAnnouncementView.swift in Sources */,
 				A238A7C1CB21A352DC610139 /* IconPickerView.swift in Sources */,
 				574A72CE7E923FA8FDE1C484 /* ImmichIntegration.swift in Sources */,
 				3C9D8F18ED43160B1BEB1806 /* InsecureTrust.swift in Sources */,

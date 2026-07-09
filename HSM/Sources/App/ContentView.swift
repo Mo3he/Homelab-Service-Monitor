@@ -6,10 +6,12 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var vm: HomeViewModel
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
+    @AppStorage("hasSeenICloudSyncAnnouncement") private var hasSeenICloudSyncAnnouncement = false
     @AppStorage("appearanceMode") private var appearanceMode: String = "system"
     @AppStorage("requireBiometrics") private var requireBiometrics: Bool = false
     @State private var isLocked: Bool = UserDefaults.standard.bool(forKey: "requireBiometrics")
     @State private var showOnboarding = false
+    @State private var showICloudSyncAnnouncement = false
     @State private var pendingSummary: MetricSummarySchedule?
 
     private var preferredColorScheme: ColorScheme? {
@@ -48,13 +50,29 @@ struct ContentView: View {
             else { isLocked = false }
         }
         .onAppear {
-            if !hasCompletedOnboarding { showOnboarding = true }
+            if !hasCompletedOnboarding {
+                showOnboarding = true
+            } else if !hasSeenICloudSyncAnnouncement {
+                // Fresh installs learn about iCloud sync as part of onboarding above (which
+                // also marks this seen); this covers existing installs updating into the
+                // build that added it.
+                showICloudSyncAnnouncement = true
+            }
         }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView {
                 hasCompletedOnboarding = true
+                hasSeenICloudSyncAnnouncement = true
                 showOnboarding = false
             }
+        }
+        .sheet(isPresented: $showICloudSyncAnnouncement, onDismiss: {
+            hasSeenICloudSyncAnnouncement = true
+        }) {
+            ICloudSyncAnnouncementView {
+                showICloudSyncAnnouncement = false
+            }
+            .presentationDetents([.medium, .large])
         }
         .sheet(item: $pendingSummary) { schedule in
             SummaryDetailView(schedule: schedule)

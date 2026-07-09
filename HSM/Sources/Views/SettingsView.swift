@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage("historyRetentionDays") private var historyRetentionDays: Int = 0
     @AppStorage("requestTimeoutSeconds") private var requestTimeout: Double = 5
     @AppStorage("retryCountBeforeOffline") private var retryCount: Int = 1
+    @AppStorage("icloudSyncEnabled") private var icloudSyncEnabled: Bool = true
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isPresented) private var isPresented
     @State private var showImporter = false
@@ -108,6 +109,22 @@ struct SettingsView: View {
                     } label: {
                         Label("Summary Notifications", systemImage: "bell.badge")
                     }
+                }
+
+                Section {
+                    Toggle(isOn: $icloudSyncEnabled) {
+                        Label("iCloud Sync", systemImage: "icloud")
+                    }
+                    .onChange(of: icloudSyncEnabled) { _, enabled in
+                        guard enabled else { return }
+                        ServiceStore.shared.resyncWithiCloud()
+                        MetricAlertStore.shared.resyncWithiCloud()
+                        CloudSettingsSync.shared.resyncNow()
+                    }
+                } header: {
+                    Text("iCloud Sync")
+                } footer: {
+                    Text("Syncs your services, metric alert rules, notification schedules, and app settings across your devices via iCloud. Saved credentials always sync separately through iCloud Keychain, independent of this setting.")
                 }
 
                 Section {

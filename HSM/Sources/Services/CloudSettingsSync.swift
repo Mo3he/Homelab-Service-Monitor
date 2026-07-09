@@ -105,7 +105,7 @@ final class CloudSettingsSync {
     // MARK: - Push (local -> iCloud)
 
     private func pushLocalChanges() {
-        guard !isApplyingRemote else { return }
+        guard !isApplyingRemote, UserDefaults.standard.bool(forKey: "icloudSyncEnabled") else { return }
         var pushed = false
         for key in Self.syncedKeys {
             let current = defaults.object(forKey: key)
@@ -130,6 +130,7 @@ final class CloudSettingsSync {
     /// Applies remote values whose timestamp is newer than what this device last synced.
     /// `changedKeys` narrows the scan when provided by the external-change notification.
     private func pullRemote(changedKeys: [String]?) {
+        guard UserDefaults.standard.bool(forKey: "icloudSyncEnabled") else { return }
         var candidates = Self.syncedKeys
         if let changedKeys {
             let normalized = Set(changedKeys.map { $0.hasSuffix("#ts") ? String($0.dropLast(3)) : $0 })
@@ -176,6 +177,17 @@ final class CloudSettingsSync {
             object: nil,
             userInfo: [Self.changedKeysUserInfoKey: applied]
         )
+    }
+
+    // MARK: - Manual trigger
+
+    /// Forces an immediate two-way reconcile with iCloud. Called when the user flips the
+    /// "iCloud Sync" toggle back on, so this device catches up right away instead of waiting
+    /// for the next local UserDefaults write or the next externally-triggered notification.
+    func resyncNow() {
+        icloud.synchronize()
+        pullRemote(changedKeys: nil)
+        pushLocalChanges()
     }
 
     // MARK: - Helpers
