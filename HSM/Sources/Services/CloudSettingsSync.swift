@@ -38,10 +38,13 @@ final class CloudSettingsSync {
 
     /// Keys with no `UserDefaults.register()` fallback (see HSMApp.init), so a non-nil local
     /// value unambiguously means something explicitly set it — never a registered default
-    /// masquerading as a real value. On this device's very first sync for one of these keys,
-    /// prefer the local value over whatever's already in iCloud (mirrors MetricAlertStore's
-    /// "local wins on first-sync collision"); otherwise a user's pre-existing view
-    /// customization would be silently discarded just because another device synced first.
+    /// masquerading as a real value. These get two extra protections in `pullRemote` beyond
+    /// plain last-writer-wins (mirroring MetricAlertStore's "local wins on collision"):
+    /// (1) on this device's very first sync, prefer the local value over whatever's already in
+    /// iCloud, and (2) at any time, never let an empty remote value overwrite a non-empty local
+    /// one — otherwise a user's real customization could be silently discarded just because
+    /// another device (e.g. one mid-fresh-install) synced first or pushed before it had a
+    /// chance to adopt this device's value itself.
     nonisolated private static let preferLocalOnFirstSyncKeys: Set<String> = [
         "globalOfflineNotificationsEnabled",
         "hsm.groupOrder", "hsm.metricOrder", "hsm.hiddenMetrics", "hsm.summarySchedules"
@@ -142,13 +145,27 @@ final class CloudSettingsSync {
             let remoteTs = icloud.double(forKey: Self.remoteTimestampKey(key))
             let localTs = defaults.double(forKey: Self.localTimestampKey(key))
             guard remoteTs > localTs else { continue }
-            if localTs == 0, Self.preferLocalOnFirstSyncKeys.contains(key), defaults.object(forKey: key) != nil {
-                // First sync for this key, and this device already has an explicit value —
-                // keep it. pushLocalChanges(), called right after pullRemote in start(),
-                // pushes it out with a fresh timestamp so it wins on other devices too.
-                continue
-            }
             let remoteValue = icloud.object(forKey: key)
+            if Self.preferLocalOnFirstSyncKeys.contains(key) {
+                let localValue = defaults.object(forKey: key)
+                if localTs == 0, localValue != nil {
+                    // First sync for this key, and this device already has an explicit value —
+                    // keep it. pushLocalChanges(), called right after pullRemote in start(),
+                    // pushes it out with a fresh timestamp so it wins on other devices too.
+                    continue
+                }
+                // Never let an empty/default remote value erase a real customization, no matter
+                // whose timestamp is newer: there's no UI action that produces an empty group
+                // order, metric order, hidden-metrics set, or schedule list, so an empty value
+                // arriving from another device only ever means "that device has no preference
+                // yet" — e.g. a fresh install that pushed before it had a chance to adopt this
+                // device's real value. This is a second, timestamp-independent layer on top of
+                // the first-sync guard above, since a device that already synced once (localTs
+                // != 0) isn't covered by it but is just as vulnerable to this.
+                if Self.isEffectivelyEmpty(remoteValue), !Self.isEffectivelyEmpty(localValue) {
+                    continue
+                }
+            }
             isApplyingRemote = true
             if let remoteValue {
                 defaults.set(remoteValue, forKey: key)
@@ -194,6 +211,22 @@ final class CloudSettingsSync {
 
     private static func remoteTimestampKey(_ key: String) -> String { key + "#ts" }
     private static func localTimestampKey(_ key: String) -> String { "hsm.cloudSync.ts." + key }
+
+    /// True for nil, an empty array, or Data encoding an empty array/dictionary — i.e. "no
+    /// customization set" for the keys in `preferLocalOnFirstSyncKeys`, every one of which is
+    /// either a `[String]` (hsm.groupOrder) or JSON `Data` (hsm.metricOrder, hsm.hiddenMetrics,
+    /// hsm.summarySchedules).
+    private static func isEffectivelyEmpty(_ value: Any?) -> Bool {
+        guard let value else { return true }
+        if let array = value as? [Any] { return array.isEmpty }
+        if let data = value as? Data {
+            guard !data.isEmpty else { return true }
+            guard let obj = try? JSONSerialization.jsonObject(with: data) else { return false }
+            if let arr = obj as? [Any] { return arr.isEmpty }
+            if let dict = obj as? [String: Any] { return dict.isEmpty }
+        }
+        return false
+    }
 
     /// Property-list values bridge to NSObject subclasses, so isEqual gives deep equality.
     private static func plistEqual(_ a: Any?, _ b: Any?) -> Bool {
