@@ -235,7 +235,19 @@ final class ServiceStore: ObservableObject {
                     merged[localIdx] = updated
                 }
             } else {
-                merged.append(remoteService)
+                // Never inherit another device's live status for a service new to THIS device.
+                // "online" is a per-device, per-network-path assessment (this device may not even
+                // be able to reach it), so treating a synced status as an established local
+                // baseline lets the very first local check — which on a fresh install commonly
+                // fails simply because the Local Network permission prompt hasn't been resolved
+                // yet — read as a genuine "went offline" transition and fire a false notification
+                // before this device has ever verified anything itself.
+                var newService = remoteService
+                newService.status         = .unknown
+                newService.lastChecked    = nil
+                newService.latencyMs      = nil
+                newService.httpStatusCode = nil
+                merged.append(newService)
             }
         }
         services = merged

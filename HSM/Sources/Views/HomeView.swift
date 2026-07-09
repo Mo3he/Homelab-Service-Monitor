@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var serviceToDelete: Service?
     @State private var showServicePicker = false
     @State private var hasAppeared = false
+    @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
 
     fileprivate enum ReorderMode { case none, services, groups }
 
@@ -92,10 +93,24 @@ struct HomeView: View {
                     Text("This service and its history will be removed.")
                 }
                 .onAppear {
+                    // HomeView is mounted (and fires onAppear) even while OnboardingView is
+                    // covering it in a fullScreenCover — without this guard, refresh/auto-refresh
+                    // start immediately on a fresh install, before the user has granted Local
+                    // Network access or even seen the app, wasting checks and risking false
+                    // "offline" reads during that permission-prompt window.
+                    guard hasCompletedOnboarding else { return }
                     if !hasAppeared {
                         hasAppeared = true
                         vm.refreshAll()
                     }
+                    vm.startAutoRefresh()
+                }
+                .onChange(of: hasCompletedOnboarding) { _, completed in
+                    // Dismissing the onboarding fullScreenCover does not re-fire onAppear (the
+                    // view was already appeared underneath it), so start refresh here instead.
+                    guard completed, !hasAppeared else { return }
+                    hasAppeared = true
+                    vm.refreshAll()
                     vm.startAutoRefresh()
                 }
                 .onDisappear {
