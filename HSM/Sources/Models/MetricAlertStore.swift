@@ -19,6 +19,14 @@ final class MetricAlertStore: ObservableObject {
         }
         icloud.synchronize()
         adoptRemoteRulesIfNewer()
+        // adoptRemoteRulesIfNewer() only PULLS. A device with pre-existing local rules that
+        // happens to be the first to ever launch this build sees an empty iCloud (remoteTs=0)
+        // and its own localTs=0, so `remoteTs > localTs` is false and it returns immediately —
+        // meaning those rules would never reach iCloud at all, and no other device could ever
+        // adopt them. If nothing newer came from iCloud to replace what's already here, push it.
+        if UserDefaults.standard.double(forKey: localRulesTsKey) == 0 && !rules.isEmpty {
+            save()
+        }
     }
 
     struct Rule: Codable, Equatable {
