@@ -2,6 +2,9 @@
 
 A native iOS/iPadOS/macOS app for monitoring your self-hosted homelab services and cloud API quotas. Built with SwiftUI, no external dependencies.
 
+Download it on the iOS App Store here  
+[Homelab Service Monitor](https://apps.apple.com/se/app/homelab-service-monitor/id6765596012?l=en-GB)
+
 ## Features
 
 ### Monitoring
