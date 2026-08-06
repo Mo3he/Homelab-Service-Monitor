@@ -38,6 +38,7 @@ struct GitHubIntegration: ServiceIntegration {
         if !repoPath.isEmpty && repoPath.contains("/") {
             metrics += await repoInfo(path: repoPath, headers: headers)
             metrics += await actionsRuns(path: repoPath, headers: headers)
+            metrics += await releaseDownloads(path: repoPath, headers: headers)
         }
 
         // Rate limit — shared cache per token so all repos with the same key
@@ -147,6 +148,44 @@ struct GitHubIntegration: ServiceIntegration {
                 isAlert: conclusion == "failure"
             ))
         }
+        return metrics
+    }
+
+    private func releaseDownloads(path: String, headers: [String: String]) async -> [ServiceMetric] {
+        guard let url = URL(string: "\(apiBase)/repos/\(path)/releases?per_page=100"),
+              let json = try? await fetchJSON(url: url, headers: headers) as? [[String: Any]],
+              !json.isEmpty
+        else { return [] }
+
+        var totalDownloads = 0
+        for release in json {
+            let assets = release["assets"] as? [[String: Any]] ?? []
+            for asset in assets {
+                totalDownloads += asset["download_count"] as? Int ?? 0
+            }
+        }
+
+        var metrics: [ServiceMetric] = [
+            ServiceMetric(
+                label: "Total downloads",
+                value: formatCount(totalDownloads),
+                icon: "arrow.down.circle.fill",
+                color: .green
+            )
+        ]
+
+        if let latest = json.first {
+            let latestAssets = latest["assets"] as? [[String: Any]] ?? []
+            let latestDownloads = latestAssets.reduce(0) { $0 + ($1["download_count"] as? Int ?? 0) }
+            let tag = latest["tag_name"] as? String ?? "latest"
+            metrics.append(ServiceMetric(
+                label: "\(tag) downloads",
+                value: formatCount(latestDownloads),
+                icon: "shippingbox.fill",
+                color: .secondary
+            ))
+        }
+
         return metrics
     }
 

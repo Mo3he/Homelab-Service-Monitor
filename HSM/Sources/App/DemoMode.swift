@@ -261,6 +261,10 @@ enum DemoMode {
                     ServiceMetric(label: "Watchers", value: "0", icon: "eye"),
                     ServiceMetric(label: "CI", value: "Passing", icon: "checkmark.seal.fill",
                                   color: .green),
+                    ServiceMetric(label: "Total downloads", value: "1.2k",
+                                  icon: "arrow.down.circle.fill", color: .green),
+                    ServiceMetric(label: "v1.4.0 downloads", value: "312",
+                                  icon: "shippingbox.fill"),
                     ServiceMetric(label: "Rate limit", value: "5000 / 5000",
                                   icon: "speedometer", color: .green),
                 ]
