@@ -129,15 +129,36 @@ struct iPadRootView: View {
             ForEach(vm.groups, id: \.self) { group in
                 let inGroup = vm.filteredServices.filter { $0.group == group }
                 if !inGroup.isEmpty {
-                    Section(group) { rows(for: inGroup) }
+                    groupSection(title: group, groupKey: group, items: inGroup)
                 }
             }
             let ungrouped = vm.filteredServices.filter { $0.group == nil || $0.group!.isEmpty }
             if !ungrouped.isEmpty {
-                Section("Other") { rows(for: ungrouped) }
+                groupSection(title: "Other", groupKey: HomeViewModel.otherSentinel, items: ungrouped)
             }
         } else {
             Section("Services") { rows(for: vm.filteredServices) }
+        }
+    }
+
+    private func groupSection(title: String, groupKey: String, items: [Service]) -> some View {
+        let isCollapsed = vm.isGroupCollapsed(groupKey)
+        return Section {
+            if !isCollapsed { rows(for: items) }
+        } header: {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    vm.toggleGroupCollapsed(groupKey)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                    Text(title)
+                }
+            }
+            .buttonStyle(.plain)
         }
     }
 

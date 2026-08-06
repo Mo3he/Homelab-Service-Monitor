@@ -53,6 +53,13 @@ final class HomeViewModel: ObservableObject {
 
     static let otherSentinel = "__other__"
 
+    // Collapsed/expanded state is a per-device display preference (not synced via iCloud —
+    // unlike group order, there's no reason a phone and an iPad should agree on which
+    // sections are expanded), keyed by group name (or `otherSentinel` for the ungrouped
+    // section).
+    private let collapsedGroupsKey = "hsm.collapsedGroups"
+    private var collapsedGroupsCache: Set<String> = []
+
     private let metricOrderKey = "hsm.metricOrder"
     private var metricOrderCache: [String: [String]] = [:]
     private var metricOrder: [String: [String]] {
@@ -67,6 +74,9 @@ final class HomeViewModel: ObservableObject {
     init() {
         if let saved = UserDefaults.standard.stringArray(forKey: groupOrderKey) {
             groupOrderCache = saved
+        }
+        if let saved = UserDefaults.standard.stringArray(forKey: collapsedGroupsKey) {
+            collapsedGroupsCache = Set(saved)
         }
 
         // Load metric ordering / hidden labels into in-memory caches once at init,
@@ -187,6 +197,22 @@ final class HomeViewModel: ObservableObject {
         groupOrder = order
     }
 
+    // MARK: - Group collapse state
+
+    func isGroupCollapsed(_ group: String) -> Bool {
+        collapsedGroupsCache.contains(group)
+    }
+
+    func toggleGroupCollapsed(_ group: String) {
+        if collapsedGroupsCache.contains(group) {
+            collapsedGroupsCache.remove(group)
+        } else {
+            collapsedGroupsCache.insert(group)
+        }
+        UserDefaults.standard.set(Array(collapsedGroupsCache), forKey: collapsedGroupsKey)
+        objectWillChange.send()
+    }
+
     // MARK: - Computed counts (read from LiveDataStore)
 
     func effectiveStatus(for service: Service) -> ServiceStatus {
@@ -276,7 +302,7 @@ final class HomeViewModel: ObservableObject {
                 let failures = (live.consecutiveFailures[service.id] ?? 0) + 1
                 live.consecutiveFailures[service.id] = failures
                 let retryThreshold = UserDefaults.standard.integer(forKey: "retryCountBeforeOffline")
-                let threshold = retryThreshold > 0 ? retryThreshold : 1
+                let threshold = retryThreshold > 0 ? retryThreshold : 3
                 if failures < threshold {
                     AppLogger.refresh.info("checkAndFetch: \(service.name, privacy: .public) failure \(failures)/\(threshold), not yet offline")
                     return
@@ -728,26 +754,61 @@ final class HomeViewModel: ObservableObject {
 
                     if service.serviceType.isCloudService {
                         let integration = IntegrationProvider.integration(for: service)
+
+                        // A failed cloud check (or one that comes back empty because every
+                        // sub-request inside the integration silently swallowed an error) is
+                        // often just a momentary network blip, not a real degradation. Mirror
+                        // the ping path: preserve the previous status while offline entirely,
+                        // and require consecutive failures before actually flipping to
+                        // degraded, instead of reacting to a single bad cycle.
+                        @MainActor func degradeCloud(errorMessage: String?, recordEvent: Bool) {
+                            if !self.network.isConnected { return }
+                            let failures = (self.live.consecutiveFailures[service.id] ?? 0) + 1
+                            self.live.consecutiveFailures[service.id] = failures
+                            let retryThreshold = UserDefaults.standard.integer(forKey: "retryCountBeforeOffline")
+                            let threshold = retryThreshold > 0 ? retryThreshold : 3
+                            guard failures >= threshold else { return }
+                            liveEntry.status = .degraded
+                            newLiveData[service.id] = liveEntry
+                            newMetrics[service.id]  = []
+                            if let errorMessage {
+                                newErrors[service.id] = errorMessage
+                            } else {
+                                newErrors.removeValue(forKey: service.id)
+                            }
+                            self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
+                            if recordEvent {
+                                var tmp = service; tmp.status = liveEntry.status
+                                self.recordTransition(previousStatus: previousStatus, service: tmp)
+                            }
+                        }
+
                         do {
                             var fetched = try await integration.fetchMetrics(service: service)
                             fetched = self.applyMetricOrder(fetched, serviceID: service.id)
-                            liveEntry.status = fetched.isEmpty ? .degraded : .online
-                            newLiveData[service.id] = liveEntry
-                            newMetrics[service.id]  = fetched
-                            newErrors.removeValue(forKey: service.id)
-                            self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
-                            var tmp = service; tmp.status = liveEntry.status
-                            self.recordTransition(previousStatus: previousStatus, service: tmp)
-                            // Check per-metric alert rules
-                            if service.notificationsEnabled {
-                                let alertStore = MetricAlertStore.shared
-                                for metric in fetched where alertStore.shouldFire(metric: metric, serviceID: service.id) {
-                                    await NotificationService.postMetricAlert(for: service, metric: metric)
+                            if fetched.isEmpty {
+                                degradeCloud(errorMessage: nil, recordEvent: true)
+                            } else {
+                                self.live.consecutiveFailures[service.id] = 0
+                                liveEntry.status = .online
+                                newLiveData[service.id] = liveEntry
+                                newMetrics[service.id]  = fetched
+                                newErrors.removeValue(forKey: service.id)
+                                self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
+                                var tmp = service; tmp.status = liveEntry.status
+                                self.recordTransition(previousStatus: previousStatus, service: tmp)
+                                // Check per-metric alert rules
+                                if service.notificationsEnabled {
+                                    let alertStore = MetricAlertStore.shared
+                                    for metric in fetched where alertStore.shouldFire(metric: metric, serviceID: service.id) {
+                                        await NotificationService.postMetricAlert(for: service, metric: metric)
+                                    }
                                 }
                             }
                         } catch let e as IntegrationError {
                             switch e {
                             case .authFailed:
+                                // Not transient — a bad/expired token won't fix itself on retry.
                                 liveEntry.status = .degraded
                                 newLiveData[service.id] = liveEntry
                                 newMetrics[service.id]  = []
@@ -756,18 +817,10 @@ final class HomeViewModel: ObservableObject {
                             case .transient:
                                 newErrors[service.id] = e.localizedDescription
                             case .serviceError, .unexpectedFormat, .badURL:
-                                liveEntry.status = .degraded
-                                newLiveData[service.id] = liveEntry
-                                newMetrics[service.id]  = []
-                                newErrors[service.id]   = e.localizedDescription
-                                self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
+                                degradeCloud(errorMessage: e.localizedDescription, recordEvent: false)
                             }
                         } catch {
-                            liveEntry.status = .degraded
-                            newLiveData[service.id] = liveEntry
-                            newMetrics[service.id]  = []
-                            newErrors[service.id]   = error.localizedDescription
-                            self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
+                            degradeCloud(errorMessage: error.localizedDescription, recordEvent: false)
                         }
                         return
                     }
@@ -809,7 +862,7 @@ final class HomeViewModel: ObservableObject {
                         let failures = (self.live.consecutiveFailures[service.id] ?? 0) + 1
                         self.live.consecutiveFailures[service.id] = failures
                         let retryThreshold = UserDefaults.standard.integer(forKey: "retryCountBeforeOffline")
-                        let threshold = retryThreshold > 0 ? retryThreshold : 1
+                        let threshold = retryThreshold > 0 ? retryThreshold : 3
                         if failures < threshold {
                             AppLogger.refresh.info("[BG] \(service.name, privacy: .public) failure \(failures)/\(threshold), not yet offline")
                             return

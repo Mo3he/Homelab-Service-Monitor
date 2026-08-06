@@ -49,37 +49,78 @@ enum BackgroundRefreshCoordinator {
 
                     if service.serviceType.isCloudService {
                         let integration = IntegrationProvider.integration(for: service)
-                        do {
-                            var fetched = try await integration.fetchMetrics(service: service)
-                            fetched = applyMetricOrder(fetched, serviceID: service.id)
-                            liveEntry.status = fetched.isEmpty ? .degraded : .online
-                            AppLogger.refresh.info("[BG] \(service.name, privacy: .public) (cloud) -> \(liveEntry.status.rawValue, privacy: .public)")
+
+                        // A failed cloud check (or one that comes back empty because every
+                        // sub-request inside the integration silently swallowed an error) is
+                        // often just a momentary network blip, not a real degradation. Mirror
+                        // the ping path: preserve the previous status while offline entirely,
+                        // and require consecutive failures before actually flipping to
+                        // degraded, instead of reacting to a single bad cycle.
+                        @MainActor func degradeCloud(errorMessage: String?) {
+                            guard network.isConnected else { return }
+                            let failures = (LiveDataStore.shared.consecutiveFailures[service.id] ?? 0) + 1
+                            LiveDataStore.shared.consecutiveFailures[service.id] = failures
+                            let retryThreshold = UserDefaults.standard.integer(forKey: "retryCountBeforeOffline")
+                            let threshold = retryThreshold > 0 ? retryThreshold : 3
+                            guard failures >= threshold else {
+                                AppLogger.refresh.info("[BG] \(service.name, privacy: .public) (cloud) failure \(failures)/\(threshold), not yet degraded")
+                                return
+                            }
+                            AppLogger.refresh.error("[BG] \(service.name, privacy: .public) (cloud) error: \(errorMessage ?? "empty result", privacy: .public)")
+                            liveEntry.status = .degraded
                             newLiveData[service.id] = liveEntry
-                            newMetrics[service.id]  = fetched
-                            newErrors.removeValue(forKey: service.id)
+                            newMetrics[service.id]  = []
+                            if let errorMessage {
+                                newErrors[service.id] = errorMessage
+                            } else {
+                                newErrors.removeValue(forKey: service.id)
+                            }
                             uptimeStore.record(serviceID: service.id, status: liveEntry.status)
                             pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
                             eventStore.recordTransition(previousStatus: previousStatus,
                                                         newStatus: liveEntry.status,
                                                         service: service)
-                            // Check per-metric alert rules
-                            if service.notificationsEnabled {
-                                let alertStore = MetricAlertStore.shared
-                                for metric in fetched where alertStore.shouldFire(metric: metric, serviceID: service.id) {
-                                    await NotificationService.postMetricAlert(for: service, metric: metric)
+                        }
+
+                        do {
+                            var fetched = try await integration.fetchMetrics(service: service)
+                            fetched = applyMetricOrder(fetched, serviceID: service.id)
+                            if fetched.isEmpty {
+                                degradeCloud(errorMessage: nil)
+                            } else {
+                                LiveDataStore.shared.consecutiveFailures[service.id] = 0
+                                liveEntry.status = .online
+                                AppLogger.refresh.info("[BG] \(service.name, privacy: .public) (cloud) -> \(liveEntry.status.rawValue, privacy: .public)")
+                                newLiveData[service.id] = liveEntry
+                                newMetrics[service.id]  = fetched
+                                newErrors.removeValue(forKey: service.id)
+                                uptimeStore.record(serviceID: service.id, status: liveEntry.status)
+                                pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
+                                eventStore.recordTransition(previousStatus: previousStatus,
+                                                            newStatus: liveEntry.status,
+                                                            service: service)
+                                // Check per-metric alert rules
+                                if service.notificationsEnabled {
+                                    let alertStore = MetricAlertStore.shared
+                                    for metric in fetched where alertStore.shouldFire(metric: metric, serviceID: service.id) {
+                                        await NotificationService.postMetricAlert(for: service, metric: metric)
+                                    }
                                 }
                             }
+                        } catch IntegrationError.authFailed {
+                            // Not transient — a bad/expired token won't fix itself on retry.
+                            AppLogger.refresh.error("[BG] \(service.name, privacy: .public) (cloud) auth failed")
+                            liveEntry.status = .degraded
+                            newLiveData[service.id] = liveEntry
+                            newMetrics[service.id]  = []
+                            newErrors[service.id]   = "Authentication failed. Check your credentials in Edit."
+                            uptimeStore.record(serviceID: service.id, status: liveEntry.status)
+                            pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
                         } catch IntegrationError.transient(let retryAfter) {
                             AppLogger.refresh.info("[BG] \(service.name, privacy: .public) (cloud) rate-limited, retryAfter=\(retryAfter ?? 0)")
                             newErrors[service.id] = IntegrationError.transient(retryAfter: retryAfter).localizedDescription
                         } catch {
-                            AppLogger.refresh.error("[BG] \(service.name, privacy: .public) (cloud) error: \(error.localizedDescription, privacy: .public)")
-                            liveEntry.status = .degraded
-                            newLiveData[service.id] = liveEntry
-                            newMetrics[service.id]  = []
-                            newErrors[service.id]   = error.localizedDescription
-                            uptimeStore.record(serviceID: service.id, status: liveEntry.status)
-                            pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
+                            degradeCloud(errorMessage: error.localizedDescription)
                         }
                         return
                     }
@@ -121,7 +162,7 @@ enum BackgroundRefreshCoordinator {
                             return f
                         }
                         let retryThreshold = UserDefaults.standard.integer(forKey: "retryCountBeforeOffline")
-                        let threshold = retryThreshold > 0 ? retryThreshold : 1
+                        let threshold = retryThreshold > 0 ? retryThreshold : 3
                         if failures < threshold {
                             AppLogger.refresh.info("[BG] \(service.name, privacy: .public) failure \(failures)/\(threshold), not yet offline")
                             return

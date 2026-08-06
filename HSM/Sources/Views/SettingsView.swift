@@ -12,7 +12,7 @@ struct SettingsView: View {
     @AppStorage("requireBiometrics") private var requireBiometrics: Bool = false
     @AppStorage("historyRetentionDays") private var historyRetentionDays: Int = 0
     @AppStorage("requestTimeoutSeconds") private var requestTimeout: Double = 5
-    @AppStorage("retryCountBeforeOffline") private var retryCount: Int = 1
+    @AppStorage("retryCountBeforeOffline") private var retryCount: Int = 3
     @AppStorage("icloudSyncEnabled") private var icloudSyncEnabled: Bool = true
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isPresented) private var isPresented

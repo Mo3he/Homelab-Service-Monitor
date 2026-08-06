@@ -342,20 +342,22 @@ struct HomeView: View {
             ForEach(displayOrder, id: \.self) { entry in
                 if entry == HomeViewModel.otherSentinel {
                     if !ungrouped.isEmpty {
-                        serviceRows(for: ungrouped, header: "Other")
+                        serviceRows(for: ungrouped, header: "Other", groupKey: HomeViewModel.otherSentinel)
                     }
                 } else {
                     let inGroup = vm.filteredServices.filter { $0.group == entry }
                     if !inGroup.isEmpty {
-                        serviceRows(for: inGroup, header: entry)
+                        serviceRows(for: inGroup, header: entry, groupKey: entry)
                     }
                 }
             }
         }
     }
 
-    private func serviceRows(for list: [Service], header: String) -> some View {
-        Section {
+    private func serviceRows(for list: [Service], header: String, groupKey: String? = nil) -> some View {
+        let isCollapsed = groupKey.map(vm.isGroupCollapsed) ?? false
+        return Section {
+            if !isCollapsed {
             ForEach(list) { service in
                 Button {
                     detailService = service
@@ -413,44 +415,89 @@ struct HomeView: View {
                     }
                 }
             }
+            }
         } header: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(header)
-                if !vm.services.isEmpty {
-                    HStack(spacing: 0) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                filterChip(label: "All", filter: nil)
-                                filterChip(label: "Online", filter: .online)
-                                filterChip(label: "Degraded", filter: .degraded)
-                                filterChip(label: "Offline", filter: .offline)
-                            }
-                            .padding(.trailing, 8)
-                        }
-                        Menu {
-                            Button {
-                                withAnimation { reorderMode = .services }
-                            } label: {
-                                Label("Reorder Services", systemImage: "arrow.up.arrow.down")
-                            }
-                            let hasUngroupedForMenu = vm.services.contains { $0.group == nil || $0.group!.isEmpty }
-                            let totalGroupSections = vm.groups.count + (hasUngroupedForMenu ? 1 : 0)
-                            if totalGroupSections >= 2 {
-                                Button {
-                                    withAnimation { reorderMode = .groups }
-                                } label: {
-                                    Label("Reorder Groups", systemImage: "folder")
-                                }
+                HStack(spacing: 6) {
+                    if let groupKey {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                vm.toggleGroupCollapsed(groupKey)
                             }
                         } label: {
-                            Text("Reorder")
-                                .font(.caption)
-                                .textCase(nil)
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                                Text(header)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text(header)
+                    }
+                }
+                if !vm.services.isEmpty {
+                    if groupKey != nil && isCollapsed {
+                        collapsedSummary(for: list)
+                    } else {
+                        HStack(spacing: 0) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    filterChip(label: "All", filter: nil)
+                                    filterChip(label: "Online", filter: .online)
+                                    filterChip(label: "Degraded", filter: .degraded)
+                                    filterChip(label: "Offline", filter: .offline)
+                                }
+                                .padding(.trailing, 8)
+                            }
+                            Menu {
+                                Button {
+                                    withAnimation { reorderMode = .services }
+                                } label: {
+                                    Label("Reorder Services", systemImage: "arrow.up.arrow.down")
+                                }
+                                let hasUngroupedForMenu = vm.services.contains { $0.group == nil || $0.group!.isEmpty }
+                                let totalGroupSections = vm.groups.count + (hasUngroupedForMenu ? 1 : 0)
+                                if totalGroupSections >= 2 {
+                                    Button {
+                                        withAnimation { reorderMode = .groups }
+                                    } label: {
+                                        Label("Reorder Groups", systemImage: "folder")
+                                    }
+                                }
+                            } label: {
+                                Text("Reorder")
+                                    .font(.caption)
+                                    .textCase(nil)
+                            }
                         }
                     }
                 }
             }
             .textCase(nil)
+        }
+    }
+
+    /// Compact per-status counts shown in place of the filter chips while a group's
+    /// section is collapsed, so collapsing doesn't throw away at-a-glance health info.
+    private func collapsedSummary(for list: [Service]) -> some View {
+        let counts = Dictionary(grouping: list, by: vm.effectiveStatus).mapValues(\.count)
+        return HStack(spacing: 10) {
+            ForEach([ServiceStatus.online, .degraded, .offline], id: \.self) { status in
+                if let count = counts[status], count > 0 {
+                    HStack(spacing: 4) {
+                        Circle().fill(status.color).frame(width: 7, height: 7)
+                        Text("\(count)")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Spacer()
+            Text("\(list.count) service\(list.count == 1 ? "" : "s")")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
         }
     }
 
