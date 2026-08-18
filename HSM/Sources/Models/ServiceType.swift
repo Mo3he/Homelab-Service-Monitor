@@ -31,6 +31,7 @@ enum ServiceType: String, Codable, CaseIterable {
     case synology        = "synology"
     case claude          = "claude"
     case copilot         = "copilot"
+    case axisCameraStation = "axis_camera_station"
     case generic         = "generic"
 
     var displayName: String {
@@ -63,6 +64,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .ntfy:           return "ntfy"
         case .ugreenNas:      return "UGREEN NAS"        case .synology:      return "Synology NAS"        case .claude:         return "Claude"
         case .copilot:        return "GitHub Copilot"
+        case .axisCameraStation: return "AXIS Camera Station"
         case .generic:        return "Generic"
         }
     }
@@ -107,6 +109,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .ntfy:        return .none
         case .ugreenNas:     return .credentials
         case .synology:      return .credentials
+        case .axisCameraStation: return .credentials
         default:           return .none
         }
     }
@@ -195,6 +198,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .nginxProxyMgr: return "Use your Nginx Proxy Manager login email and password."
         case .proxmox:       return "Use your Proxmox username (e.g. root@pam) and password."
         case .unifi:         return "Use your Unifi Controller login credentials."
+        case .axisCameraStation: return "Use an AXIS Camera Station user account. The user must have permission to view server/system status (Configuration → Security → User permissions in the ACS client)."
         case .nextcloud:     return "Use your Nextcloud username and an app password (Settings → Security → Devices & sessions)."
         case .ugreenNas:     return "Use your UGOS Pro login credentials. If 2FA is enabled, open your authenticator app and enter the current 6-digit code. It is only needed once - after that HSM logs in with just your username and password."
         case .synology:      return "Use your DSM admin credentials. If 2FA is enabled, enter the current OTP code in the One-Time Code field - HSM registers as a trusted device so you only need it once."
@@ -234,6 +238,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .synology:      return "externaldrive.connected.to.line.below.fill"
         case .claude:        return "sparkle"
         case .copilot:       return "chevron.left.forwardslash.chevron.right"
+        case .axisCameraStation: return "video.circle.fill"
         case .generic:       return "server.rack"
         }
     }
@@ -270,6 +275,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .synology:      return 5000
         case .claude:        return 443
         case .copilot:       return 443
+        case .axisCameraStation: return 29216
         case .generic:       return 80
         }
     }
@@ -279,6 +285,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .github, .nextcloud: return .https
         case .proxmox, .unifi:    return .https
         case .ugreenNas:          return .https
+        case .axisCameraStation:  return .https
         default:                  return .http
         }
     }
@@ -316,6 +323,7 @@ enum ServiceType: String, Codable, CaseIterable {
         if n.contains("copilot")        { return .copilot }
         if n.contains("ugreen") || n.contains("ugos") || n.contains("ugnas") { return .ugreenNas }
         if n.contains("synology") || n.contains("diskstation") { return .synology }
+        if n.contains("axis") || n.contains("camera station") || n.contains("acs pro") { return .axisCameraStation }
         return .generic
     }
 }

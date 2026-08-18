@@ -37,6 +37,7 @@ enum IntegrationProvider {
         case .copilot:       return CopilotIntegration()
         case .ugreenNas:     return UGreenNASIntegration()
         case .synology:      return SynologyIntegration()
+        case .axisCameraStation: return AxisCameraStationIntegration()
         default:             return GenericIntegration()
         }
     }

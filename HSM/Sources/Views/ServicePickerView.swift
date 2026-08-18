@@ -177,6 +177,7 @@ struct ServicePickerView: View {
         case .synology:       return Color(red: 0.1, green: 0.45, blue: 0.8)
         case .claude:         return Color(red: 0.8, green: 0.5, blue: 0.3)
         case .copilot:        return .primary
+        case .axisCameraStation: return .indigo
         case .generic:        return .secondary
         }
     }
@@ -213,6 +214,7 @@ struct ServicePickerView: View {
         case .synology:       return "Network attached storage (DSM)"
         case .claude:         return "Anthropic API - model access and quotas"
         case .copilot:        return "GitHub Copilot - subscription and usage"
+        case .axisCameraStation: return "Server resource usage, ACS status, cameras, storage"
         case .generic:        return "Any HTTP, HTTPS, or TCP endpoint"
         }
     }

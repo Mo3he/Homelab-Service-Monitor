@@ -76,6 +76,7 @@
 		BC1CF59D1BDCD12E0164025A /* ServiceStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51C63ABB22D20F0ADD2B0238 /* ServiceStatus.swift */; };
 		BE8FFEF3A04D97BFC8F32B6E /* iPadDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE49EE3A33CCBB2712120DD2 /* iPadDetailView.swift */; };
 		C435014C8D0DE4732B185B1C /* GrafanaIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E7E33EA5D8729C0F35692C /* GrafanaIntegration.swift */; };
+		C760C59C18D457030EDFC011 /* AxisCameraStationIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CC930A05187EDD74AD74B57 /* AxisCameraStationIntegration.swift */; };
 		C8692EC455BDBC26CD5D00B4 /* OpenWrtIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C3ACE68337A4B682BD7C9E /* OpenWrtIntegration.swift */; };
 		C9D639493D7DCBEC595ED903 /* SummaryDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC4215DB7BA1CF3F07C14656 /* SummaryDetailView.swift */; };
 		CA12E36025442F5E705D1F15 /* PingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB846A2D584005DF153D5C27 /* PingService.swift */; };
@@ -131,6 +132,7 @@
 		0703CD88B80182F51CD704E5 /* JellyfinIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JellyfinIntegration.swift; sourceTree = "<group>"; };
 		0817309DB130A70EDE02F0BF /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		090141EDC8111190B6E1A191 /* AppLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLogger.swift; sourceTree = "<group>"; };
+		0CC930A05187EDD74AD74B57 /* AxisCameraStationIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AxisCameraStationIntegration.swift; sourceTree = "<group>"; };
 		0DE957B3BE50FE9497DD1D82 /* PortainerIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortainerIntegration.swift; sourceTree = "<group>"; };
 		141C541C97124D5802F86D36 /* NginxProxyManagerIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NginxProxyManagerIntegration.swift; sourceTree = "<group>"; };
 		15C09C9005CDEBA44C5DDDCB /* GitHubIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubIntegration.swift; sourceTree = "<group>"; };
@@ -335,6 +337,7 @@
 			children = (
 				ABFC797EF5C602E689AAAB58 /* AdGuardIntegration.swift */,
 				8A5480518934894C70EAA4E2 /* ArrIntegration.swift */,
+				0CC930A05187EDD74AD74B57 /* AxisCameraStationIntegration.swift */,
 				3B71F092FC049DEE0326A5EF /* ClaudeIntegration.swift */,
 				B1032852EF5352F9A375137D /* CopilotIntegration.swift */,
 				EB86E7DBFEE68C5B46A1460E /* FrigateIntegration.swift */,
@@ -510,6 +513,7 @@
 				7381E8B5E8A0E4E9EFEB93BE /* AppIconView.swift in Sources */,
 				785F39E87A89B32A6BEEA613 /* AppLogger.swift in Sources */,
 				B0C72368F078D00F6E22A532 /* ArrIntegration.swift in Sources */,
+				C760C59C18D457030EDFC011 /* AxisCameraStationIntegration.swift in Sources */,
 				D3C430BF7D74D83E19B6C1E7 /* BackgroundRefreshCoordinator.swift in Sources */,
 				E5FD01242B0EF8FA35909DCE /* ClaudeIntegration.swift in Sources */,
 				AEC4A6A8C0C17AA91EEC4267 /* CloudSettingsSync.swift in Sources */,
