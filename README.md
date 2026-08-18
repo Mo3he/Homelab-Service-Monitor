@@ -1,6 +1,11 @@
-# Homelab Service Monitor
+# Homelab Service Monitor  
+[![Sponsor](https://img.shields.io/badge/Sponsor%20My%20Work-EA4AAA?style=flat&logo=github&logoColor=white)](https://github.com/sponsors/Mo3he)
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/mo3he)
 
 A native iOS/iPadOS/macOS app for monitoring your self-hosted homelab services and cloud API quotas. Built with SwiftUI, no external dependencies.
+
+Download it on the iOS App Store here  
+[Homelab Service Monitor](https://apps.apple.com/se/app/homelab-service-monitor/id6765596012?l=en-GB)
 
 ## Features
 
