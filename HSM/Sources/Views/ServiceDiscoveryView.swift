@@ -24,6 +24,8 @@ struct ServiceDiscoveryView: View {
 
     @State private var scanMode: ScanMode = .auto
     @State private var ipRangeText: String = ""
+    /// Never starts by itself: a scan contacts every device on the network, also away from home.
+    @State private var hasScanned = false
     @State private var showIPRangeError = false
 
     /// Results with already-added services filtered out (matched on host + port).
@@ -54,18 +56,12 @@ struct ServiceDiscoveryView: View {
                     if discovery.isScanning {
                         ProgressView()
                     } else {
-                        Button(scanMode == .auto ? "Scan Again" : "Scan") {
+                        Button(scanMode == .auto && hasScanned ? "Scan Again" : "Scan") {
                             startCurrentScan()
                         }
                         .disabled(scanMode == .ipRange && ipRangeText.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
-            }
-        }
-        .onAppear {
-            // Only auto-start when in Auto mode on the very first open.
-            if scanMode == .auto && discovery.results.isEmpty && !discovery.isScanning {
-                discovery.startScan()
             }
         }
         .onDisappear { discovery.stopScan() }
@@ -84,13 +80,11 @@ struct ServiceDiscoveryView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.vertical, 10)
-            .onChange(of: scanMode) { _, newMode in
+            .onChange(of: scanMode) {
                 showIPRangeError = false
                 discovery.stopScan()
                 discovery.resetResults()
-                if newMode == .auto {
-                    discovery.startScan()
-                }
+                hasScanned = false
             }
 
             if scanMode == .ipRange {
@@ -138,6 +132,7 @@ struct ServiceDiscoveryView: View {
         showIPRangeError = false
         switch scanMode {
         case .auto:
+            hasScanned = true
             discovery.startScan()
         case .ipRange:
             let trimmed = ipRangeText.trimmingCharacters(in: .whitespaces)
@@ -174,6 +169,20 @@ struct ServiceDiscoveryView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 40)
                 }
+            } else if scanMode == .auto && !hasScanned {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 48))
+                    .foregroundStyle(.secondary)
+                Text("Find your services")
+                    .font(.headline)
+                Text("HSM asks every device on this network if it runs a service it knows. Only do this on a network of your own.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 40)
+                Button("Scan This Network") { startCurrentScan() }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.top, 4)
             } else if scanMode == .ipRange && discovery.results.isEmpty {
                 Image(systemName: "network")
                     .font(.system(size: 48))

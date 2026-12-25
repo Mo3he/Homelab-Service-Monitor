@@ -6,7 +6,10 @@ struct Service: Identifiable, Codable, Hashable {
     var host: String
     var port: Int
     var scheme: ServiceScheme
-    var serviceType: ServiceType
+    var serviceType: ServiceType { didSet { typeName = serviceType.nameForNewerVersions } }
+    /// The real type, when `serviceType` is stored as "generic" for older versions. Can also be the
+    /// name of a type that this version does not know yet: it is kept, so that nothing is lost.
+    private(set) var typeName: String?
     var group: String?       // user-defined group/tag for organization
     var apiKey: String?      // token-based auth (Home Assistant, Portainer, Jellyfin, GitHub)
     var username: String?    // credential-based auth (AdGuard, qBittorrent)
@@ -51,7 +54,7 @@ struct Service: Identifiable, Codable, Hashable {
     // Explicit CodingKeys so that adding new optional fields never breaks
     // decoding of older stored data (missing keys decode as nil).
     enum CodingKeys: String, CodingKey {
-        case id, name, host, port, scheme, serviceType, group
+        case id, name, host, port, scheme, serviceType, typeName, group
         case apiKey, username, password
         case status, lastChecked, latencyMs, httpStatusCode
         case checkInterval, notificationsEnabled
@@ -68,6 +71,7 @@ struct Service: Identifiable, Codable, Hashable {
         self.port = port
         self.scheme = scheme
         self.serviceType = ServiceType.detect(from: name)
+        self.typeName = serviceType.nameForNewerVersions
         self.group = group
         self.apiKey = apiKey
         self.username = username
@@ -89,7 +93,9 @@ struct Service: Identifiable, Codable, Hashable {
         host            = try c.decode(String.self,        forKey: .host)
         port            = try c.decode(Int.self,           forKey: .port)
         scheme          = try c.decode(ServiceScheme.self, forKey: .scheme)
-        serviceType     = try c.decode(ServiceType.self,   forKey: .serviceType)
+        let newerType   = (try? c.decodeIfPresent(String.self, forKey: .typeName)).flatMap { $0 }
+        typeName        = newerType
+        serviceType     = try newerType.flatMap(ServiceType.init) ?? c.decode(ServiceType.self, forKey: .serviceType)
         group           = try c.decodeIfPresent(String.self,        forKey: .group)
         apiKey          = try c.decodeIfPresent(String.self,        forKey: .apiKey)
         username        = try c.decodeIfPresent(String.self,        forKey: .username)
@@ -184,6 +190,11 @@ struct Service: Identifiable, Codable, Hashable {
             result.failoverAllowSelfSignedCert = local.failoverAllowSelfSignedCert
         }
         if homeNetworkOnly == nil { result.homeNetworkOnly = local.homeNetworkOnly }
+        // The type of a service cannot be changed after it was added.
+        if serviceType == .generic, typeName == nil, local.typeName != nil {
+            result.serviceType = local.serviceType
+            result.typeName = local.typeName
+        }
         return result
     }
 
@@ -192,19 +203,4 @@ struct Service: Identifiable, Codable, Hashable {
     var isLocalNetwork: Bool {
         !serviceType.isCloudService && (homeNetworkOnly == true || HostKind(host: host) == .local)
     }
-}
-
-enum ServiceScheme: String, Codable, CaseIterable {
-    case http, https, tcp
-
-    var defaultPort: Int {
-        switch self {
-        case .http:  return 80
-        case .https: return 443
-        case .tcp:   return 0      // no conventional default; user must specify
-        }
-    }
-
-    var label: String { rawValue.uppercased() }
-    var isHTTP: Bool { self == .http || self == .https }
 }

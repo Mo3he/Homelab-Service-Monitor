@@ -330,19 +330,6 @@ final class HomeViewModel: ObservableObject {
         }
     }
 
-    func removeServices(at offsets: IndexSet) {
-        for idx in offsets {
-            let id = services[idx].id
-            live.remove(id: id)
-            removeMetricOrder(for: id)
-            MetricAlertStore.shared.removeAllRules(for: id)
-            historyStore.remove(serviceID: id)
-            uptimeStore.remove(serviceID: id)
-            deleteSessions(for: id)
-        }
-        store.remove(at: offsets)
-    }
-
     func moveServices(from source: IndexSet, to destination: Int) {
         store.move(from: source, to: destination)
     }
@@ -486,17 +473,6 @@ final class HomeViewModel: ObservableObject {
         objectWillChange.send()
     }
 
-    func toggleMetricAlert(serviceID: UUID, metric: ServiceMetric) {
-        let store = MetricAlertStore.shared
-        if store.hasRule(serviceID: serviceID, label: metric.label) {
-            store.removeRule(serviceID: serviceID, label: metric.label)
-        } else {
-            let rule: MetricAlertStore.Rule = metric.isAlert ? .whenAlert : .whenValueChanges
-            store.setRule(rule, serviceID: serviceID, label: metric.label)
-        }
-        objectWillChange.send()
-    }
-
     // MARK: - Export / Import
 
     /// Exports the service list WITHOUT credentials. Secrets live in the Keychain and must
@@ -615,6 +591,7 @@ final class HomeViewModel: ObservableObject {
         // Left during the check: try again as soon as the app is back.
         for (id, outcome) in outcomes where outcome.wasCancelled { lastTried[id] = nil }
         live.lastRefreshed = Date()
+        LiveDataStore.noteCheckForWidgets()
     }
 
     /// The checks of the open app change only the live data. When the app is left, the last results

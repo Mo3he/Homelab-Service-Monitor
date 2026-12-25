@@ -75,7 +75,7 @@ enum DemoMode {
             (homeAssistant, .offline, .online,    -3600),                  // 1h ago, recovery
             (ugreen,        .degraded, .online,   -7000),                  // ~1h56m ago
             (ugreen,        .online, .degraded,   -7200),                  // 2h ago
-            (jellyfin,      .degraded, .online,   -5 * 3600),              // 5h ago
+            (jellyfin,      .online, .offline,    -540),                   // 9m ago
             (adguard,       .degraded, .online,   -8 * 3600),              // 8h ago
             (adguard,       .online, .degraded,   -(8 * 3600 + 720)),      // 8h12m ago
             (openwrt,       .degraded, .online,   -(24 * 3600 - 120)),     // 23h58m ago
@@ -158,54 +158,60 @@ enum DemoMode {
             UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", n))")!
         }
         let homeAssistant: Service = {
-            var s = Service(id: uuid(1), name: "Home Assistant", host: "192.168.2.2", port: 8123,
+            var s = Service(id: uuid(1), name: "Home Assistant", host: "192.168.1.10", port: 8123,
                             scheme: .http, apiKey: "demo")
             s.serviceType = .homeAssistant
             return s
         }()
         let ugreen: Service = {
-            var s = Service(id: uuid(2), name: "UGREEN NAS", host: "192.168.2.9", port: 9443,
+            var s = Service(id: uuid(2), name: "UGREEN NAS", host: "192.168.1.20", port: 9443,
                             scheme: .https, username: "demo", password: "demo")
             s.serviceType = .ugreenNas
             return s
         }()
         let github: Service = {
-            var s = Service(id: uuid(3), name: "Event Engine", host: "api.github.com", port: 443,
-                            scheme: .https, apiKey: "demo", username: "homelab-user/event-engine")
+            var s = Service(id: uuid(3), name: "My Website", host: "api.github.com", port: 443,
+                            scheme: .https, apiKey: "demo", username: "homelab-user/my-website")
             s.serviceType = .github
             return s
         }()
         let openwrt: Service = {
-            var s = Service(id: uuid(4), name: "OpenWrt", host: "192.168.0.1", port: 80,
+            var s = Service(id: uuid(4), name: "OpenWrt", host: "192.168.1.1", port: 80,
                             scheme: .http, username: "root", password: "demo")
             s.serviceType = .openWrt
             return s
         }()
         let adguard: Service = {
-            var s = Service(id: uuid(5), name: "AdGuard Home", host: "192.168.2.2", port: 80,
+            var s = Service(id: uuid(5), name: "AdGuard Home", host: "192.168.1.10", port: 80,
                             scheme: .http, username: "admin", password: "demo")
             s.serviceType = .adGuard
             return s
         }()
         let jellyfin: Service = {
-            var s = Service(id: uuid(6), name: "Jellyfin", host: "192.168.2.2", port: 8096,
+            var s = Service(id: uuid(6), name: "Jellyfin", host: "192.168.1.10", port: 8096,
                             scheme: .http, apiKey: "demo")
             s.serviceType = .jellyfin
             return s
         }()
         let grafana: Service = {
-            var s = Service(id: uuid(7), name: "Grafana", host: "192.168.2.2", port: 3000,
+            var s = Service(id: uuid(7), name: "Grafana", host: "192.168.1.10", port: 3000,
                             scheme: .http, apiKey: "demo")
             s.serviceType = .grafana
             return s
         }()
         let glances: Service = {
-            var s = Service(id: uuid(8), name: "Glances", host: "192.168.2.2", port: 61208,
+            var s = Service(id: uuid(8), name: "Glances", host: "192.168.1.10", port: 61208,
                             scheme: .http)
             s.serviceType = .glances
             return s
         }()
-        return [homeAssistant, ugreen, github, openwrt, adguard, jellyfin, grafana, glances]
+        let uptimeKuma: Service = {
+            var s = Service(id: uuid(9), name: "Uptime Kuma", host: "192.168.1.10", port: 3001,
+                            scheme: .http, apiKey: "demo")
+            s.serviceType = .uptimeKuma
+            return s
+        }()
+        return [homeAssistant, ugreen, uptimeKuma, openwrt, adguard, jellyfin, grafana, glances, github]
     }
 
     // MARK: - Live snapshot per service
@@ -296,17 +302,26 @@ enum DemoMode {
                     ServiceMetric(label: "Filter rules", value: "126.4K", icon: "list.bullet"),
                 ]
             )
+        case .uptimeKuma:
+            return LiveSnapshot(
+                live: ServiceLiveData(status: .online, latencyMs: 9, httpStatusCode: 200,
+                                      lastChecked: now.addingTimeInterval(-12)),
+                metrics: [
+                    ServiceMetric(label: "Monitors up", value: "14 / 15", icon: "checkmark.circle.fill"),
+                    ServiceMetric(label: "Monitors down", value: "1 (Backup)", icon: "xmark.circle.fill",
+                                  color: .red, isAlert: true),
+                    ServiceMetric(label: "Next certificate expiry", value: "48 days", icon: "lock.fill"),
+                    ServiceMetric(label: "Backup", value: "Down", icon: "xmark.circle.fill",
+                                  color: .red, isAlert: true),
+                    ServiceMetric(label: "Blog", value: "Up", icon: "circle.fill", color: .green),
+                    ServiceMetric(label: "Mail", value: "Up", icon: "circle.fill", color: .green),
+                    ServiceMetric(label: "Photos", value: "Up", icon: "circle.fill", color: .green),
+                ]
+            )
         case .jellyfin:
             return LiveSnapshot(
-                live: ServiceLiveData(status: .online, latencyMs: 13, httpStatusCode: 200,
-                                      lastChecked: now.addingTimeInterval(-51)),
-                metrics: [
-                    ServiceMetric(label: "Active streams", value: "1", icon: "play.circle.fill",
-                                  color: .green),
-                    ServiceMetric(label: "Movies", value: "847", icon: "film"),
-                    ServiceMetric(label: "Episodes", value: "12,486", icon: "tv"),
-                    ServiceMetric(label: "Version", value: "10.10.7", icon: "info.circle"),
-                ]
+                live: ServiceLiveData(status: .offline, lastChecked: now.addingTimeInterval(-15)),
+                metrics: []
             )
         case .grafana:
             return LiveSnapshot(

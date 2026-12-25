@@ -1,5 +1,7 @@
 import SwiftUI
 import LocalAuthentication
+import StoreKit
+import UserNotifications
 
 struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -34,6 +36,8 @@ struct ContentView: View {
         }
         .disabled(isLocked)   // also the menu and keyboard shortcuts
         .modifier(AutoRefresh(vm: vm))
+        .modifier(NotificationQuestion(isDue: hasCompletedOnboarding && !vm.services.isEmpty))
+        .modifier(RatingQuestion(vm: vm))
         .preferredColorScheme(preferredColorScheme)
         .overlay {
             if isLocked {
@@ -134,6 +138,56 @@ private struct AutoRefresh: ViewModifier {
         vm.refreshAll()
         vm.startAutoRefresh()
     }
+}
+
+// MARK: - Questions
+
+/// iOS asks only once if the app may send messages. So not at the first start, but when there is a
+/// service to be warned about.
+private struct NotificationQuestion: ViewModifier {
+    let isDue: Bool
+
+    func body(content: Content) -> some View {
+        content.task(id: isDue) {
+            guard isDue, !DemoMode.isEnabled else { return }
+            try? await Task.sleep(for: .seconds(1))   // the form is still closing
+            guard !Task.isCancelled else { return }
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        }
+    }
+}
+
+private struct RatingQuestion: ViewModifier {
+    let vm: HomeViewModel
+    @Environment(\.requestReview) private var requestReview
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("hsm.ratingRule") private var stored = Data()
+
+    func body(content: Content) -> some View {
+        content.task(id: scenePhase) {
+            guard scenePhase == .active, !DemoMode.isEnabled else { return }
+            var rule = (try? JSONDecoder().decode(RatingRule.self, from: stored)) ?? RatingRule()
+            rule.appOpened(on: Date())
+            save(rule)
+
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled, LiveDataStore.shared.firstCheckDone, !isBusy else { return }
+            let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+            let health = vm.health
+            guard rule.mayAsk(version: version, services: vm.services.count,
+                              allFine: health.count(.offline) == 0 && health.count(.degraded) == 0) else { return }
+            save(rule)
+            requestReview()
+        }
+    }
+
+    /// A form or another sheet is open.
+    private var isBusy: Bool {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .contains { $0.keyWindow?.rootViewController?.presentedViewController != nil }
+    }
+
+    private func save(_ rule: RatingRule) { stored = (try? JSONEncoder().encode(rule)) ?? stored }
 }
 
 // MARK: - App lock overlay

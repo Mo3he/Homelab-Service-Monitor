@@ -76,6 +76,7 @@ enum IntegrationProvider {
         case .ugreenNas:     return UGreenNASIntegration()
         case .synology:      return SynologyIntegration()
         case .axisCameraStation: return AxisCameraStationIntegration()
+        case .uptimeKuma:    return UptimeKumaIntegration()
         default:             return GenericIntegration()
         }
     }
@@ -84,6 +85,15 @@ enum IntegrationProvider {
 // Shared JSON fetch helper
 extension ServiceIntegration {
     func fetchJSON(url: URL, headers: [String: String] = [:]) async throws -> Any {
+        let data = try await fetchData(url: url, headers: headers)
+        do {
+            return try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw IntegrationError.unexpectedFormat
+        }
+    }
+
+    func fetchData(url: URL, headers: [String: String] = [:]) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
@@ -106,11 +116,7 @@ extension ServiceIntegration {
                 break
             }
         }
-        do {
-            return try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw IntegrationError.unexpectedFormat
-        }
+        return data
     }
 
     func baseURL(_ service: Service) -> String {

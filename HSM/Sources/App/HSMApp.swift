@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 import BackgroundTasks
 import UserNotifications
 
@@ -95,10 +96,7 @@ struct HSMApp: App {
             guard let processingTask = task as? BGProcessingTask else { return }
             Self.handleBackgroundProcessing(task: processingTask)
         }
-        // Request notification permission on first launch - non-blocking
-        if !DemoMode.isEnabled {
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
-        }
+        MainActor.assumeIsolated { AppPresence.start() }
         UNUserNotificationCenter.current().delegate = notifDelegate
     }
 
@@ -112,6 +110,7 @@ struct HSMApp: App {
                     UptimeStore.shared.flush()
                     StatusHistoryStore.shared.flush()
                     MetricHistoryStore.shared.flush()
+                    WidgetCenter.shared.reloadAllTimelines()
                     scheduleBackgroundRefresh()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in

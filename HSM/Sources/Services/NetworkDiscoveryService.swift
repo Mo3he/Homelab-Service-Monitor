@@ -219,6 +219,9 @@ final class NetworkDiscoveryService: ObservableObject {
                      verifyPath: "/control/status",       verifySignal: "dns"),
         ServiceProbe(port: 3001,  serviceType: .adGuard,       scheme: "http",
                      verifyPath: "/control/status",       verifySignal: "dns"),
+        // Uptime Kuma - the start page leads to the web page of the dashboard
+        ServiceProbe(port: 3001,  serviceType: .uptimeKuma,    scheme: "http",
+                     verifyPath: "/",                     verifySignal: "Uptime Kuma"),
         // Pi-hole web UI
         ServiceProbe(port: 80,    serviceType: .pihole,        scheme: "http",
                      verifyPath: "/admin/api.php",        verifySignal: "domains_being_blocked"),

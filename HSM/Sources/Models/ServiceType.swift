@@ -32,7 +32,22 @@ enum ServiceType: String, Codable, CaseIterable {
     case claude          = "claude"
     case copilot         = "copilot"
     case axisCameraStation = "axis_camera_station"
+    case uptimeKuma      = "uptime_kuma"
     case generic         = "generic"
+
+    /// Types that versions up to 1.1.2 do not know. One unknown type makes the whole list unreadable
+    /// for them, also through iCloud, so it is stored as "generic" with its name beside it, see
+    /// `Service.typeName`. A new type belongs here too.
+    var nameForNewerVersions: String? { self == .uptimeKuma ? rawValue : nil }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(nameForNewerVersions == nil ? rawValue : ServiceType.generic.rawValue)
+    }
+
+    init(from decoder: Decoder) throws {
+        self = ServiceType(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .generic
+    }
 
     var displayName: String {
         switch self {
@@ -65,6 +80,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .ugreenNas:      return "UGREEN NAS"        case .synology:      return "Synology NAS"        case .claude:         return "Claude"
         case .copilot:        return "GitHub Copilot"
         case .axisCameraStation: return "AXIS Camera Station"
+        case .uptimeKuma:     return "Uptime Kuma"
         case .generic:        return "Generic"
         }
     }
@@ -107,6 +123,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .paperless:   return .token
         case .frigate:     return .none
         case .ntfy:        return .none
+        case .uptimeKuma:  return .token
         case .ugreenNas:     return .credentials
         case .synology:      return .credentials
         case .axisCameraStation: return .credentials
@@ -163,6 +180,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .pihole:        return "Settings → API → Show API token"
         case .vaultwarden:   return "Admin panel token set during server setup."
         case .immich:        return "User Settings → API Keys → New API Key"
+        case .uptimeKuma:    return "Settings → API Keys → Add API Key. You see all your monitors here, and can set an alert for each one."
         case .paperless:     return "Settings → API → Generate Token"
         case .synology:      return "If 2FA is enabled on your account, open your authenticator app and enter the current 6-digit code. HSM registers as a trusted device so you only need to do this once."
         default:             return nil
@@ -239,6 +257,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .claude:        return "sparkle"
         case .copilot:       return "chevron.left.forwardslash.chevron.right"
         case .axisCameraStation: return "video.circle.fill"
+        case .uptimeKuma:    return "waveform.path.ecg"
         case .generic:       return "server.rack"
         }
     }
@@ -276,6 +295,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .claude:        return 443
         case .copilot:       return 443
         case .axisCameraStation: return 29216
+        case .uptimeKuma:    return 3001
         case .generic:       return 80
         }
     }
@@ -294,6 +314,7 @@ enum ServiceType: String, Codable, CaseIterable {
     static func detect(from name: String) -> ServiceType {
         let n = name.lowercased()
         if n.contains("home assistant") || n.contains("homeassistant") { return .homeAssistant }
+        if n.contains("uptime kuma") || n.contains("uptimekuma") || n.contains("uptime-kuma") { return .uptimeKuma }
         if n.contains("adguard")        { return .adGuard }
         if n.contains("grafana")        { return .grafana }
         if n.contains("github")         { return .github }
@@ -326,4 +347,19 @@ enum ServiceType: String, Codable, CaseIterable {
         if n.contains("axis") || n.contains("camera station") || n.contains("acs pro") { return .axisCameraStation }
         return .generic
     }
+}
+
+enum ServiceScheme: String, Codable, CaseIterable {
+    case http, https, tcp
+
+    var defaultPort: Int {
+        switch self {
+        case .http:  return 80
+        case .https: return 443
+        case .tcp:   return 0      // no conventional default; user must specify
+        }
+    }
+
+    var label: String { rawValue.uppercased() }
+    var isHTTP: Bool { self == .http || self == .https }
 }

@@ -43,11 +43,6 @@ final class MetricAlertStore: ObservableObject {
         static let whenValueChanges = Rule(kind: .whenValueChanges)
     }
 
-    // Legacy condition type used only for migration
-    private enum LegacyCondition: String, Codable {
-        case whenAlert, whenValueChanges
-    }
-
     private let rulesKey      = "hsm.metricAlertRules2"
     private let legacyRulesKey = "hsm.metricAlertRules"
     private let lastValuesKey = "hsm.metricLastValues"

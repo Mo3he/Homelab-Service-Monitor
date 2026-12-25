@@ -10,7 +10,7 @@ struct OnboardingView: View {
             "server.rack",
             .blue,
             "Welcome to Homelab Service Monitor",
-            "Monitor all your self-hosted services in one place. Status, latency, and live metrics - always at a glance."
+            "Monitor all your self-hosted services in one place. Status, response times and live values at a glance."
         ),
         (
             "plus.circle.fill",
@@ -34,7 +34,7 @@ struct OnboardingView: View {
             "bell.badge.fill",
             .red,
             "Stay Notified",
-            "Background refreshes run every 15 minutes. If a service goes offline you'll get a notification straight away."
+            "HSM checks your services while it is open, and in the background when iOS allows it. With the app closed, an alert can come later than the outage."
         ),
         (
             "icloud",

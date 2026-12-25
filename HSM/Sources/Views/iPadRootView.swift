@@ -14,7 +14,7 @@ struct iPadRootView: View {
     @State private var logHasColumn = true
     @State private var editingService: Service?
     @State private var serviceToDelete: Service?
-    @State private var showServicePicker = false
+    @State private var picker: ServicePickerView.Start?
     // scrollPosition removed - List naturally preserves scroll when ForEach identity is stable
 
     var body: some View {
@@ -39,15 +39,15 @@ struct iPadRootView: View {
             }
         }
         .onGeometryChange(for: Bool.self) { $0.size.width >= 1500 } action: { logHasColumn = $0 }
-        .focusedSceneValue(\.newService, isEnabled ? { showServicePicker = true } : nil)
+        .focusedSceneValue(\.newService, isEnabled ? { picker = .list } : nil)
         .sheet(isPresented: $showLog) {
             EventLogView(vm: vm) { showLog = false }
         }
         .sheet(isPresented: $showOverallHealth) {
             OverallHealthView(vm: vm)
         }
-        .sheet(isPresented: $showServicePicker) {
-            ServicePickerView { vm.addService($0) }
+        .sheet(item: $picker) { start in
+            ServicePickerView(start: start) { vm.addService($0) }
         }
         .sheet(item: $editingService) { svc in
             AddServiceView(existing: svc) { vm.updateService($0) }
@@ -121,7 +121,7 @@ struct iPadRootView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showServicePicker = true } label: {
+                Button { picker = .list } label: {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel("New Service")
@@ -267,8 +267,9 @@ struct iPadRootView: View {
             } description: {
                 Text("Add a service to start monitoring your homelab and cloud APIs.")
             } actions: {
-                Button("Add Your First Service") { showServicePicker = true }
+                Button("Add Your First Service") { picker = .list }
                     .buttonStyle(.borderedProminent)
+                Button("Scan My Network") { picker = .scan }
             }
         } else {
             ContentUnavailableView("Select a Service", systemImage: "server.rack", description: Text("Choose a service from the sidebar to see its status and metrics."))

@@ -1,15 +1,33 @@
 import SwiftUI
 
+/// What the form for a new service starts with.
+struct AddServiceItem: Identifiable, Hashable {
+    let id = UUID()
+    let serviceType: ServiceType?
+    /// Set when the service was found by a network scan.
+    var prefilledHost: String = ""
+    var prefilledPort: Int = 0
+}
+
 /// Full-page service picker presented when the user taps "+".
 /// Shows all available service types grouped by category with search.
 struct ServicePickerView: View {
     /// Called with the finished service. The form opens inside this sheet: closing the list and
     /// opening a second sheet took about a second in which taps were lost.
     let onAdd: (Service) -> Void
+    let start: Start
+    enum Start: Identifiable { case list, scan; var id: Self { self } }
+
+    init(start: Start = .list, onAdd: @escaping (Service) -> Void) {
+        self.start = start
+        self.onAdd = onAdd
+    }
+
     @State private var choice: AddServiceItem?
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var showDiscovery = false
+    @State private var scanOpened = false
     @ObservedObject private var discovery = NetworkDiscoveryService.shared
     private var cloudServices: [ServiceType] {
         // Put Claude and Copilot at the bottom since they have limited availability
@@ -108,6 +126,11 @@ struct ServicePickerView: View {
                                closeSheet: { dismiss() },
                                onSave: onAdd)
             }
+            .onAppear {
+                guard start == .scan, !scanOpened else { return }
+                scanOpened = true
+                showDiscovery = true
+            }
             .sheet(isPresented: $showDiscovery) {
                 ServiceDiscoveryView(discovery: discovery) { type, host, port in
                     choice = AddServiceItem(serviceType: type, prefilledHost: host, prefilledPort: port)
@@ -183,6 +206,7 @@ struct ServicePickerView: View {
         case .claude:         return Color(red: 0.8, green: 0.5, blue: 0.3)
         case .copilot:        return .primary
         case .axisCameraStation: return .indigo
+        case .uptimeKuma:     return .green
         case .generic:        return .secondary
         }
     }
@@ -220,6 +244,7 @@ struct ServicePickerView: View {
         case .claude:         return "Anthropic API - model access and quotas"
         case .copilot:        return "GitHub Copilot - subscription and usage"
         case .axisCameraStation: return "Server resource usage, ACS status, cameras, storage"
+        case .uptimeKuma:     return "Uptime monitor that runs at home"
         case .generic:        return "Any HTTP, HTTPS, or TCP endpoint"
         }
     }

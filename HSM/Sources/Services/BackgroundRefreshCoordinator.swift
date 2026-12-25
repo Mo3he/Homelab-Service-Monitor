@@ -1,5 +1,6 @@
 import Foundation
 import os
+import WidgetKit
 
 /// Checks every service while the app is not open, or for the Shortcut. Unlike the checks in the
 /// open app it saves everything at once, because iOS may stop the app right after.
@@ -14,11 +15,13 @@ enum BackgroundRefreshCoordinator {
         let services = ServiceStore.shared.services.filter(network.canReachService)
         ServiceChecker.save(await ServiceChecker.checkAll(services, haptics: false))
 
+        LiveDataStore.noteCheckForWidgets()
         // Delayed saves would come too late.
         LiveDataStore.shared.flushMetricsToDisk()
         UptimeStore.shared.flush()
         StatusHistoryStore.shared.flush()
         MetricHistoryStore.shared.flush()
+        WidgetCenter.shared.reloadAllTimelines()
         AppLogger.refresh.debug("Background refresh complete: \(services.count) service(s)")
     }
 }

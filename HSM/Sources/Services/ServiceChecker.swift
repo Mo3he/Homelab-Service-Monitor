@@ -76,6 +76,7 @@ enum ServiceChecker {
                                             slowAbove: service.latencyDegradedMs)
             live.consecutiveFailures[service.id] = 0
             live.noAnswerAway.remove(service.id)
+            lostInARow[service.id] = nil
         } catch {
             return await failed(service, error, entry: entry, previous: previous, haptics: haptics)
         }
@@ -116,7 +117,17 @@ enum ServiceChecker {
         let counts = network.failureCounts(for: service)
         if network.isConnected, !counts, (error as? URLError)?.code != .cancelled { live.noAnswerAway.insert(service.id) }
 
-        switch CheckRule.failure(isInterruption: isInterruption(error), counts: counts,
+        // A lost connection is usually iOS or a change of network. A server that drops every
+        // connection while the app is open all the time is down.
+        var interrupted = isInterruption(error)
+        if interrupted, !Task.isCancelled, isLostConnection(error), AppPresence.wasOpen(since: entry.lastChecked) {
+            lostInARow[service.id, default: 0] += 1
+            interrupted = lostInARow[service.id, default: 0] < 2
+        } else {
+            lostInARow[service.id] = nil
+        }
+
+        switch CheckRule.failure(isInterruption: interrupted, counts: counts,
                                  earlier: live.consecutiveFailures[service.id] ?? 0, allowed: allowedFailures) {
         case .saysNothing:
             AppLogger.refresh.info("\(service.name, privacy: .public): no result, keeping the status")
@@ -180,6 +191,13 @@ enum ServiceChecker {
         }
     }
 
+    private static var lostInARow: [UUID: Int] = [:]
+
+    private static func isLostConnection(_ error: Error) -> Bool {
+        if case .posix(.ECONNABORTED)? = error as? NWError { return true }
+        return (error as? URLError)?.code == .networkConnectionLost
+    }
+
     /// iOS ends connections when the app is left. That is no outage.
     private static func isInterruption(_ error: Error) -> Bool {
         if case .posix(let code)? = error as? NWError { return code == .ECONNABORTED || code == .ECANCELED }
@@ -233,6 +251,26 @@ enum ServiceChecker {
               !saved.isEmpty else { return metrics }
         let byLabel = Dictionary(metrics.map { ($0.label, $0) }, uniquingKeysWith: { first, _ in first })
         return saved.compactMap { byLabel[$0] } + metrics.filter { !saved.contains($0.label) }
+    }
+}
+
+/// Whether the app was on screen without a break.
+@MainActor
+enum AppPresence {
+    private static var lastChange = Date()
+
+    /// Call once when the app starts.
+    static func start() {
+        for name in [UIApplication.willResignActiveNotification, UIApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { lastChange = Date() }
+            }
+        }
+    }
+
+    static func wasOpen(since date: Date?) -> Bool {
+        guard let date else { return false }
+        return UIApplication.shared.applicationState == .active && lastChange < date
     }
 }
 

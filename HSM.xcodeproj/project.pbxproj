@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0490474F62791DAA55E6714D /* MetricDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 026A68ED59A510D633407224 /* MetricDetailSheet.swift */; };
 		0763BD2F95CA1E78F71A6B9C /* ICloudSyncAnnouncementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0249975A90AEB4CBD7705DBE /* ICloudSyncAnnouncementView.swift */; };
+		5EA4ADD2E55000000000A101 /* ServiceType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9218FF6AEE1118609A191CB0 /* ServiceType.swift */; };
 		088900E7A663478C7E1524D1 /* HSMWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 654455A090C0406644C4613C /* HSMWidget.swift */; };
 		0B18CE286BE09FE5C112B452 /* HSMIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E20F3947DD6A5C9E987D1C9 /* HSMIntents.swift */; };
 		0EC42BAB9B60DAA1E529BB19 /* SynologyIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84343575BBC3529A7E2CFA84 /* SynologyIntegration.swift */; };
@@ -16,11 +17,13 @@
 		136520F0A4EDE72F7BCC83D7 /* MetricSummarySchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE076AFDAA0AFF2735951A7F /* MetricSummarySchedule.swift */; };
 		1662AB2D7D37583E93BDF18B /* SparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76BD81E8EBA0BF4620E123AF /* SparklineView.swift */; };
 		18E1B244802EFB5B75BC8F2B /* UptimeReportGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 712288F57D4D1997108E3D78 /* UptimeReportGenerator.swift */; };
-		1947E6AEA5E2B321A774970E /* AddServiceMenuButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 913BAC7BD67AC6E1BA03F865 /* AddServiceMenuButton.swift */; };
 		219F96F3E576DEE039DD06F6 /* HSMApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 956071762425D572DF455781 /* HSMApp.swift */; };
 		2A4F9621D703B3CCC9859ED4 /* DemoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3675AE7276B8B35F89B6D47 /* DemoMode.swift */; };
 		2B4A18E3189DB316E0FC0680 /* Service.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95553AE0749371F81C6238C2 /* Service.swift */; };
 		5EA4ADD2E55000000000A001 /* ServiceAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000A002 /* ServiceAddress.swift */; };
+		5EA4ADD2E55000000000E001 /* UptimeLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000E002 /* UptimeLog.swift */; };
+		5EA4ADD2E55000000000F001 /* KumaMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000F002 /* KumaMetrics.swift */; };
+		5EA4ADD2E550000000009001 /* RatingRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E550000000009002 /* RatingRule.swift */; };
 		5EA4ADD2E55000000000B001 /* CheckRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000B002 /* CheckRules.swift */; };
 		33DA5DD57BF0F70C74BF73AF /* UGreenNASIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2F9072CAF8E07E84FE8854 /* UGreenNASIntegration.swift */; };
 		398DE573F51FB6C82E75325F /* MetricHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764C9EF5EA093CD9AE560F38 /* MetricHistoryStore.swift */; };
@@ -48,6 +51,7 @@
 		81FFFC1254B8C100896B9329 /* ServiceDiscoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4B12AB065AD679E9AB63BF6 /* ServiceDiscoveryView.swift */; };
 		828667A251FBEBAE4938F1BE /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05ED76092B1CA3D49861C70C /* SettingsView.swift */; };
 		8381A387B3E32BC89B62D893 /* GitHubIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15C09C9005CDEBA44C5DDDCB /* GitHubIntegration.swift */; };
+		5EA4ADD2E550000000008001 /* UptimeKumaIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E550000000008002 /* UptimeKumaIntegration.swift */; };
 		85BE0294279078AD672E98F7 /* NtfyIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDA88FAEA49E07D0C2629B78 /* NtfyIntegration.swift */; };
 		867AFB132571470EC775AA5A /* StatusEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C1D8C2D322BD7A519FA0B1 /* StatusEvent.swift */; };
 		8815DFDA81ACCD777305D4EF /* HomeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CE54AE0745832B06F27065 /* HomeViewModel.swift */; };
@@ -183,12 +187,14 @@
 		8A5480518934894C70EAA4E2 /* ArrIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrIntegration.swift; sourceTree = "<group>"; };
 		8BC0090205C9FD4B13AE4C95 /* IconPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconPickerView.swift; sourceTree = "<group>"; };
 		8CD34762493490B382D52928 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		913BAC7BD67AC6E1BA03F865 /* AddServiceMenuButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddServiceMenuButton.swift; sourceTree = "<group>"; };
 		9218FF6AEE1118609A191CB0 /* ServiceType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceType.swift; sourceTree = "<group>"; };
 		92A43D5BA65F550173ACC407 /* EventLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventLogView.swift; sourceTree = "<group>"; };
 		9517BCF3608FBA1D18C1C6B9 /* PiholeIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiholeIntegration.swift; sourceTree = "<group>"; };
 		95553AE0749371F81C6238C2 /* Service.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Service.swift; sourceTree = "<group>"; };
 		5EA4ADD2E55000000000A002 /* ServiceAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceAddress.swift; sourceTree = "<group>"; };
+		5EA4ADD2E55000000000E002 /* UptimeLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UptimeLog.swift; sourceTree = "<group>"; };
+		5EA4ADD2E55000000000F002 /* KumaMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KumaMetrics.swift; sourceTree = "<group>"; };
+		5EA4ADD2E550000000009002 /* RatingRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RatingRule.swift; sourceTree = "<group>"; };
 		5EA4ADD2E55000000000B002 /* CheckRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckRules.swift; sourceTree = "<group>"; };
 		956071762425D572DF455781 /* HSMApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HSMApp.swift; sourceTree = "<group>"; };
 		97020C2F600350D476AC7CB4 /* GlancesIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlancesIntegration.swift; sourceTree = "<group>"; };
@@ -221,6 +227,7 @@
 		E36DD2502CEA51B4089E35F5 /* PaperlessIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaperlessIntegration.swift; sourceTree = "<group>"; };
 		EB846A2D584005DF153D5C27 /* PingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingService.swift; sourceTree = "<group>"; };
 		EB86E7DBFEE68C5B46A1460E /* FrigateIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrigateIntegration.swift; sourceTree = "<group>"; };
+		5EA4ADD2E550000000008002 /* UptimeKumaIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UptimeKumaIntegration.swift; sourceTree = "<group>"; };
 		EDA88FAEA49E07D0C2629B78 /* NtfyIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyIntegration.swift; sourceTree = "<group>"; };
 		F3C1D8C2D322BD7A519FA0B1 /* StatusEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusEvent.swift; sourceTree = "<group>"; };
 		F4B12AB065AD679E9AB63BF6 /* ServiceDiscoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceDiscoveryView.swift; sourceTree = "<group>"; };
@@ -278,7 +285,6 @@
 		6CCC14B42EEEBDA215B87B99 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				913BAC7BD67AC6E1BA03F865 /* AddServiceMenuButton.swift */,
 				A54237BD7070E428C72CA5B6 /* AddServiceView.swift */,
 				2EC017E15EB2A462C59D5DE0 /* AppIconView.swift */,
 				92A43D5BA65F550173ACC407 /* EventLogView.swift */,
@@ -364,6 +370,7 @@
 				78033053741CB4EBDEF0957F /* NextcloudIntegration.swift */,
 				141C541C97124D5802F86D36 /* NginxProxyManagerIntegration.swift */,
 				EDA88FAEA49E07D0C2629B78 /* NtfyIntegration.swift */,
+				5EA4ADD2E550000000008002 /* UptimeKumaIntegration.swift */,
 				B7C3ACE68337A4B682BD7C9E /* OpenWrtIntegration.swift */,
 				3ABB4B135552E9461169A471 /* OverseerrIntegration.swift */,
 				E36DD2502CEA51B4089E35F5 /* PaperlessIntegration.swift */,
@@ -416,6 +423,9 @@
 				95553AE0749371F81C6238C2 /* Service.swift */,
 				5EA4ADD2E55000000000A002 /* ServiceAddress.swift */,
 				5EA4ADD2E55000000000B002 /* CheckRules.swift */,
+				5EA4ADD2E550000000009002 /* RatingRule.swift */,
+				5EA4ADD2E55000000000F002 /* KumaMetrics.swift */,
+				5EA4ADD2E55000000000E002 /* UptimeLog.swift */,
 				59451E5ADC3FB571105756E7 /* ServiceMetric.swift */,
 				51C63ABB22D20F0ADD2B0238 /* ServiceStatus.swift */,
 				9218FF6AEE1118609A191CB0 /* ServiceType.swift */,
@@ -523,7 +533,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				F7C199B9EAF51D9FF120B975 /* AdGuardIntegration.swift in Sources */,
-				1947E6AEA5E2B321A774970E /* AddServiceMenuButton.swift in Sources */,
 				3B22D2D36C25CA110639CB6F /* AddServiceView.swift in Sources */,
 				7381E8B5E8A0E4E9EFEB93BE /* AppIconView.swift in Sources */,
 				785F39E87A89B32A6BEEA613 /* AppLogger.swift in Sources */,
@@ -572,6 +581,7 @@
 				901A231803A318A978E54511 /* NotificationSchedulesView.swift in Sources */,
 				E14A7DD76DB8F48150BB59CF /* NotificationService.swift in Sources */,
 				85BE0294279078AD672E98F7 /* NtfyIntegration.swift in Sources */,
+				5EA4ADD2E550000000008001 /* UptimeKumaIntegration.swift in Sources */,
 				7055EFE52753A9A614156994 /* OnboardingView.swift in Sources */,
 				C8692EC455BDBC26CD5D00B4 /* OpenWrtIntegration.swift in Sources */,
 				3AFA5FBB24093838A6C09867 /* OverallHealthView.swift in Sources */,
@@ -587,6 +597,9 @@
 				2B4A18E3189DB316E0FC0680 /* Service.swift in Sources */,
 				5EA4ADD2E55000000000A001 /* ServiceAddress.swift in Sources */,
 				5EA4ADD2E55000000000B001 /* CheckRules.swift in Sources */,
+				5EA4ADD2E550000000009001 /* RatingRule.swift in Sources */,
+				5EA4ADD2E55000000000F001 /* KumaMetrics.swift in Sources */,
+				5EA4ADD2E55000000000E001 /* UptimeLog.swift in Sources */,
 				F9F69EE92770846B44BB1D5B /* ServiceDetailView.swift in Sources */,
 				81FFFC1254B8C100896B9329 /* ServiceDiscoveryView.swift in Sources */,
 				577694588966A1F6B679BBE6 /* ServiceIntegration.swift in Sources */,
@@ -623,6 +636,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				088900E7A663478C7E1524D1 /* HSMWidget.swift in Sources */,
+				5EA4ADD2E55000000000A101 /* ServiceType.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

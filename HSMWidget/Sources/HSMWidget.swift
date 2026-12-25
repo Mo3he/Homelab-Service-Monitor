@@ -14,6 +14,11 @@ struct WidgetService: Decodable {
     var latencyMs: Double?
     let host: String?
     let serviceType: String?
+    let typeName: String?   // see Service.typeName
+    let customIcon: String?
+    var icon: String {
+        customIcon ?? ((typeName ?? serviceType).flatMap(ServiceType.init) ?? .generic).icon
+    }
 }
 
 // MARK: - Aggregate entry (overview widget)
@@ -92,12 +97,12 @@ struct ServiceEntity: AppEntity {
 
     var id: String
     var name: String
-    var serviceType: String?
+    var icon: String
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
             title: LocalizedStringResource(stringLiteral: name),
-            image: .init(systemName: iconFor(type: serviceType))
+            image: .init(systemName: icon)
         )
     }
 }
@@ -119,7 +124,7 @@ struct ServiceEntityQuery: EntityQuery, EnumerableEntityQuery {
         else { return [] }
         return services.compactMap { svc in
             guard let id = svc.id, let name = svc.name else { return nil }
-            return ServiceEntity(id: id, name: name, serviceType: svc.serviceType)
+            return ServiceEntity(id: id, name: name, icon: svc.icon)
         }
     }
 }
@@ -170,14 +175,14 @@ struct MonitorWidgetProvider: AppIntentTimelineProvider {
     private func makeEntry(for intent: MonitorWidgetIntent) -> MonitorEntry {
         let all = loadServices()
         let selectedIDs = intent.services?.map { $0.id } ?? []
-        let ordered: [WidgetService] = selectedIDs.isEmpty ? [] : selectedIDs.compactMap { sid in
+        let ordered: [WidgetService] = selectedIDs.isEmpty ? all : selectedIDs.compactMap { sid in
             all.first { $0.id == sid }
         }
         let cards = ordered.prefix(4).map { svc -> ServiceCard in
             let metrics = svc.id.flatMap { loadMetrics(for: $0) } ?? []
             return ServiceCard(
                 name: svc.name ?? "Service",
-                icon: iconFor(type: svc.serviceType),
+                icon: svc.icon,
                 status: svc.status ?? "unknown",
                 latencyMs: svc.latencyMs,
                 metrics: metrics
@@ -214,8 +219,8 @@ struct HSMWidgetProvider: AppIntentTimelineProvider {
         let offline  = pool.filter { $0.status == "offline" }.count
         let degraded = pool.filter { $0.status == "degraded" }.count
         let paused   = pool.filter { $0.status == "paused" }.count
-        // Medium view shows the selected services as rows; empty selection = show tip
-        let selected: [WidgetService] = selectedIDs.isEmpty ? [] : Array(pool.prefix(8))
+        // The medium view shows them as rows.
+        let selected = Array(pool.prefix(8))
         return WidgetEntry(date: .now, total: pool.count, online: online, offline: offline, degraded: degraded, paused: paused, services: selected)
     }
 }
@@ -251,7 +256,7 @@ struct ServiceWidgetProvider: AppIntentTimelineProvider {
         return ServiceWidgetEntry(
             date: .now,
             serviceName: svc.name ?? "Service",
-            serviceIcon: iconFor(type: svc.serviceType),
+            serviceIcon: svc.icon,
             status: svc.status ?? "unknown",
             latencyMs: svc.latencyMs,
             metrics: metrics
@@ -293,36 +298,23 @@ private func loadMetrics(for serviceId: String) -> [WidgetMetric] {
     return all
 }
 
-private func iconFor(type: String?) -> String {
-    switch type {
-    case "home_assistant": return "house.fill"
-    case "adguard": return "shield.fill"
-    case "grafana": return "chart.bar.fill"
-    case "portainer": return "shippingbox.fill"
-    case "jellyfin": return "play.tv.fill"
-    case "qbittorrent": return "arrow.down.circle.fill"
-    case "proxmox": return "server.rack"
-    case "truenas": return "externaldrive.fill"
-    case "traefik": return "arrow.triangle.branch"
-    case "pihole": return "circle.slash.fill"
-    case "nextcloud": return "cloud.fill"
-    case "immich": return "photo.fill"
-    case "frigate":     return "video.fill"
-    case "ugreen_nas":  return "externaldrive.connected.to.line.below.fill"
-    case "glances":     return "gauge.open.with.lines.needle.33percent"
-    case "plex":        return "play.rectangle.fill"
-    case "sonarr":      return "tv.fill"
-    case "radarr":      return "film.fill"
-    case "prowlarr":    return "magnifyingglass"
-    case "overseerr":   return "list.bullet.rectangle"
-    case "unifi":       return "wifi.router.fill"
-    case "vaultwarden": return "lock.fill"
-    case "paperless":   return "doc.fill"
-    case "ntfy":        return "bell.fill"
-    case "github":      return "chevron.left.forwardslash.chevron.right"
-    case "nginx_proxy_manager": return "arrow.triangle.2.circlepath"
-    case "openwrt":     return "network"
-    default: return "circle.fill"
+/// "14:05", or the date when the last check was not today.
+private struct LastCheck: View {
+    let now: Date
+    var body: some View {
+        if let date = UserDefaults(suiteName: "group.net.mohome.hsm")?.object(forKey: "hsm.lastCheck") as? Date {
+            let isOld = now.timeIntervalSince(date) > 3 * 3600
+            HStack(spacing: 2) {
+                Image(systemName: "clock")
+                if Calendar.current.isDate(date, inSameDayAs: now) { Text(date, style: .time) }
+                else { Text(date, format: .dateTime.day().month(.abbreviated)) }
+            }
+            .font(.system(size: 9).monospacedDigit())
+            .foregroundStyle(isOld ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            .lineLimit(1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Last check \(date.formatted(date: .abbreviated, time: .shortened))"))
+        }
     }
 }
 
@@ -382,7 +374,11 @@ struct HSMWidgetEntryView: View {
             Spacer()
             Circle().fill(overallColor).frame(width: 14, height: 14)
             Text(overallLabel).font(.headline.bold()).foregroundStyle(overallColor)
-            Text("\(entry.online)/\(entry.total) online").font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                Text("\(entry.online)/\(entry.total) online").font(.caption2).foregroundStyle(.secondary)
+                Spacer(minLength: 2)
+                LastCheck(now: entry.date)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding()
@@ -399,6 +395,7 @@ struct HSMWidgetEntryView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                LastCheck(now: entry.date)
                 if !entry.services.isEmpty {
                     Text("\(entry.online)/\(entry.total) online")
                         .font(.caption2.weight(.semibold))
@@ -409,13 +406,13 @@ struct HSMWidgetEntryView: View {
             if entry.services.isEmpty {
                 Spacer()
                 VStack(spacing: 4) {
-                    Image(systemName: "hand.tap")
+                    Image(systemName: "server.rack")
                         .font(.title2)
                         .foregroundStyle(.secondary)
-                    Text("Long press to edit")
+                    Text("No services yet")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Text("Choose which services to show here.")
+                    Text("Open the app to add one.")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
@@ -453,7 +450,7 @@ struct HSMWidgetEntryView: View {
         let sColor = statusColor(status)
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
-                Image(systemName: iconFor(type: svc.serviceType))
+                Image(systemName: svc.icon)
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
                 Text(svc.name ?? "Service")
@@ -570,6 +567,7 @@ struct ServiceWidgetEntryView: View {
                 }
             }
             Spacer(minLength: 0)
+            if entry.metrics.count < 4 { LastCheck(now: entry.date) }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -630,27 +628,6 @@ struct ServiceWidgetEntryView: View {
                     .fixedSize()
             }
         }
-    }
-
-    /// Capsule chip matching the app's MetricChip style.
-    private func metricChip(icon: String, iconColor: Color, value: String, isAlert: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(iconColor)
-            Text(value)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(isAlert ? iconColor : .primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background {
-            Capsule().fill(Color.primary.opacity(0.07))
-                .overlay(Capsule().fill(iconColor.opacity(0.08)))
-        }
-        .overlay(Capsule().stroke(iconColor.opacity(0.25), lineWidth: 0.5))
     }
 
     /// Two-line cell: icon + label on top, value below.
@@ -721,13 +698,13 @@ struct MonitorWidgetView: View {
     var body: some View {
         if entry.cards.isEmpty {
             VStack(spacing: 8) {
-                Image(systemName: "hand.tap")
+                Image(systemName: "server.rack")
                     .font(.title)
                     .foregroundStyle(.secondary)
-                Text("Long press to edit")
+                Text("No services yet")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text("Choose up to 4 services to monitor.")
+                Text("Open the app to add one.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
@@ -825,4 +802,3 @@ struct HSMServiceWidget: Widget {
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }
-

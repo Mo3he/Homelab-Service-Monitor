@@ -102,6 +102,12 @@ final class LiveDataStore: ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
+    /// The widgets show when the last check was. An old green dot says little.
+    static func noteCheckForWidgets() {
+        if DemoMode.isEnabled { return }
+        UserDefaults(suiteName: "group.net.mohome.hsm")?.set(Date(), forKey: "hsm.lastCheck")
+    }
+
     // MARK: - Live data mutators (called by HomeViewModel refresh paths)
 
     func setChecking(_ id: UUID, _ checking: Bool) {
@@ -117,10 +123,6 @@ final class LiveDataStore: ObservableObject {
         metrics[id] = m
         MetricHistoryStore.shared.record(serviceID: id, metrics: m)
         saveMetrics()
-    }
-
-    func setError(_ error: String?, for id: UUID) {
-        if let error { metricsError[id] = error } else { metricsError.removeValue(forKey: id) }
     }
 
     /// Shows the results of a check in one publish cycle each. Leaves out a service that was

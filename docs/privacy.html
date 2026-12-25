@@ -24,7 +24,7 @@
 <body>
 
   <h1>Homelab Service Monitor Privacy Policy</h1>
-  <p class="updated">Last updated: April 30, 2026</p>
+  <p class="updated">Last updated: December 26, 2026</p>
 
   <p>Homelab Service Monitor is a service monitoring app for your self-hosted homelab services and cloud API accounts.
   This policy explains what data the app uses, where it stays, and what it never does.</p>
@@ -41,7 +41,7 @@
   <p>Everything Homelab Service Monitor stores stays on your device or within your personal iCloud account:</p>
   <ul>
     <li><strong>Service configuration</strong> (hostnames, ports, service types, display names) is saved
-    on your device. When iCloud sync is enabled, this list is also stored in your personal
+    on your device. When iCloud Sync is turned on in the app, this list is also stored in your personal
     iCloud Key-Value store so it can be shared across your own devices. It is never shared with
     anyone else and is only accessible by you.</li>
     <li><strong>Credentials</strong> (API keys, usernames, passwords) are stored exclusively in the
@@ -50,17 +50,19 @@
     under your personal Apple ID and is never accessible to Homelab Service Monitor's developers or any third party.
     Credentials are <em>never</em> stored in plain UserDefaults, iCloud Key-Value Store, or any
     Homelab Service Monitor-controlled storage.</li>
-    <li><strong>Status history and metric history</strong> are kept on your device only and are
+    <li><strong>Status history, uptime and metric history</strong> are kept on your device only and are
     never synced to iCloud or any server.</li>
-    <li><strong>Notification schedules and alert rules</strong> are stored on-device only.</li>
+    <li><strong>Alert rules, notification schedules and app settings</strong> (such as check intervals and
+    the order of your services) are saved on your device. When iCloud Sync is turned on in the app, they are
+    also stored in your personal iCloud Key-Value store.</li>
   </ul>
 
   <h2>iCloud sync</h2>
   <p>Homelab Service Monitor uses iCloud in two ways, both scoped entirely to your personal Apple ID:</p>
   <ul>
-    <li><strong>Service list</strong> — service configuration (names, hostnames, ports, and service
-    types) is stored in Apple’s iCloud Key-Value Store so it stays consistent across your own
-    devices. iCloud sync can be disabled at any time in iOS Settings &rsaquo; Apple ID &rsaquo; iCloud.</li>
+    <li><strong>Service list, alert rules, notification schedules and app settings</strong> are stored in
+    Apple’s iCloud Key-Value Store so they stay the same across your own devices. You can turn this off at
+    any time in the app under Settings &rsaquo; iCloud Sync, or in the iCloud settings of your device.</li>
     <li><strong>Credentials</strong> — API keys and passwords are stored in the system Keychain with
     iCloud Keychain sync enabled. This means credentials are available on all your signed-in Apple
     devices without Homelab Service Monitor ever seeing or transmitting them — Apple’s Keychain infrastructure handles
@@ -73,6 +75,8 @@
   <em>you</em> enter. These are connections from your device directly to your own infrastructure
   or the cloud APIs you configure (such as GitHub or Anthropic). No traffic is routed through
   any Homelab Service Monitor server because no Homelab Service Monitor server exists.</p>
+  <p>If you start a network scan, the app also contacts the devices on your local network, or in the
+  address range you enter, to find services it knows. A scan only runs when you start it. The results stay on your device.</p>
 
   <h2>Self-signed certificates</h2>
   <p>For services running on your local network with self-signed TLS certificates, Homelab Service Monitor provides

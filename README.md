@@ -11,15 +11,17 @@ Download it on the iOS App Store here
 
 ### Monitoring
 - HTTP/HTTPS/TCP health checks with live latency
-- 30 built-in integrations with live metrics fetched from each service's API
+- 32 built-in integrations with live metrics fetched from each service's API
 - Latency sparkline and 30-check history per service
-- Uptime percentage over 24h, 7 days, and 30 days
+- Uptime percentage over 24h, 7 days, and 30 days (share of the checks this device made)
 - Status event log across all services
 
 ### Self-hosted services
-Home Assistant, AdGuard Home, Grafana, Portainer, Jellyfin, Plex, Sonarr, Radarr, Prowlarr, Overseerr, Proxmox, TrueNAS, UGREEN NAS (UGOS Pro), Traefik, Unifi Controller, Pi-hole, Nextcloud, Vaultwarden, Immich, Paperless-ngx, Frigate, ntfy, qBittorrent, OpenWrt, Glances, Nginx Proxy Manager, and Generic (any HTTP endpoint)
+Home Assistant, AdGuard Home, Grafana, Portainer, Jellyfin, Plex, Sonarr, Radarr, Prowlarr, Overseerr, Proxmox, TrueNAS, Synology NAS, UGREEN NAS (UGOS Pro), Uptime Kuma, Traefik, Unifi Controller, Pi-hole, Nextcloud, Vaultwarden, Immich, Paperless-ngx, Frigate, ntfy, qBittorrent, OpenWrt, Glances, Nginx Proxy Manager, AXIS Camera Station, and Generic (any HTTP endpoint)
 
 UGREEN NAS handles the UGOS Pro auth flow end-to-end: username + password + a one-time 2FA code on first setup, then a cached trust token reused for subsequent logins so the OTP isn't needed again.
+
+Uptime Kuma (1.21 and newer) needs an API key from its settings. The app lists every monitor, and each one can have its own alert.
 
 ### Cloud API services
 Dedicated monitoring for cloud APIs that don't require a host or port - just an API key:
@@ -40,10 +42,11 @@ Cloud services skip the TCP/HTTP ping entirely and derive their status from whet
 - **Overview widget** (small + medium + lock screen) — overall status summary; medium shows a configurable per-service list
 - **Service widget** (small + medium + lock screen) — pin any service to a widget and see its live status and metrics
 - **Monitor widget** (large) — up to 4 configurable services, each showing live status and up to 6 key metrics
-- All widgets read live data from a shared App Group container and reload automatically when the app refreshes metrics
+- New widgets show your first services; long-press to choose others
+- The time of the last check is shown, because a widget is only as fresh as the last check
 
 ### Notifications
-- Background refresh every 15 minutes (interval configurable in Settings)
+- Checks run while the app is open. In the background iOS decides when the app may check (15 minutes at the earliest, configurable), so an alert can come later than the outage. For instant alerts, run a monitor at home such as Uptime Kuma
 - Offline and recovery alerts per service (toggle per service)
 - Time-sensitive interruption level for offline alerts
 - **Per-metric alert rules** — tap the bell on any metric in the detail view to set a rule:
@@ -126,11 +129,8 @@ HSM/PrivacyInfo.xcprivacy - Privacy manifest
 1. Add a case to `ServiceType.swift` with `displayName`, `icon`, `defaultPort`, `authMode`, etc.
 2. Create `YourIntegration.swift` in `Services/Integrations/` conforming to `ServiceIntegration`
 3. Register it in `IntegrationProvider.integration(for:)` in `ServiceIntegration.swift`
-
-## Roadmap
-
-### Upcoming Integrations
-- **Synology NAS** - DSM REST API, session-based auth, metrics: DSM version/uptime, volume/pool health, CPU + RAM utilization, disk SMART status
+4. Add its color and subtitle in `ServicePickerView.swift`
+5. Add it to `nameForNewerVersions` in `ServiceType.swift`: older versions on another device cannot read a type they do not know
 
 ## License
 

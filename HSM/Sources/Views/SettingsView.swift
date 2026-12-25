@@ -1,7 +1,10 @@
 import SwiftUI
+import UserNotifications
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var notificationsBlocked = false
     @ObservedObject var vm: HomeViewModel
     @ObservedObject private var net = NetworkMonitor.shared
     @AppStorage("autoRefreshInterval") private var interval: Double = 30
@@ -74,7 +77,15 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
-                Section("Notifications") {
+                Section {
+                    if notificationsBlocked {
+                        Button {
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+                        } label: {
+                            Label("Notifications are turned off for this app. Tap to change.", systemImage: "bell.slash.fill")
+                                .foregroundStyle(.orange)
+                        }
+                    }
                     Toggle(isOn: $offlineNotificationsEnabled) {
                         Label("Offline Alerts", systemImage: "bell.badge.waveform")
                     }
@@ -107,6 +118,13 @@ struct SettingsView: View {
                                 .foregroundStyle(Color(.tertiaryLabel))
                         }
                     }
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text("While the app is closed, iOS decides when it may check. An alert can then come hours later, or when you open the app. If you need to know at once, also run a monitor at home, such as Uptime Kuma. HSM can show its results.")
+                }
+                .task(id: scenePhase) {
+                    notificationsBlocked = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
                 }
 
                 Section {
@@ -145,7 +163,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Checks")
                 } footer: {
-                    Text("iOS decides when an app may work in the background, so those checks can come later. With more failed checks before offline, a short hiccup sends no alert.")
+                    Text("With more failed checks before offline, a short hiccup sends no alert.")
                 }
 
                 Section("Security") {

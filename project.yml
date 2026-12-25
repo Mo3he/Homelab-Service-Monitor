@@ -52,6 +52,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: HSMWidget/Sources
+      - path: HSM/Sources/Models/ServiceType.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: net.mohome.hsm.widget

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 private struct CompactLabelStyle: LabelStyle {
@@ -16,7 +17,7 @@ struct HomeView: View {
     @State private var editingService: Service?
     @State private var detailService: Service?
     @State private var serviceToDelete: Service?
-    @State private var showServicePicker = false
+    @State private var picker: ServicePickerView.Start?
 
     fileprivate enum ReorderMode { case none, services, groups }
 
@@ -45,15 +46,15 @@ struct HomeView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { showServicePicker = true } label: {
+                        Button { picker = .list } label: {
                             Image(systemName: "plus")
                         }
                         .accessibilityLabel("New Service")
                     }
                 }
-                .focusedSceneValue(\.newService, isEnabled ? { showServicePicker = true } : nil)
-                .sheet(isPresented: $showServicePicker) {
-                    ServicePickerView { vm.addService($0) }
+                .focusedSceneValue(\.newService, isEnabled ? { picker = .list } : nil)
+                .sheet(item: $picker) { start in
+                    ServicePickerView(start: start) { vm.addService($0) }
                 }
                 .sheet(item: $editingService) { service in
                     AddServiceView(existing: service) { vm.updateService($0) }
@@ -460,13 +461,18 @@ struct HomeView: View {
             }
 
             Button {
-                showServicePicker = true
+                picker = .list
             } label: {
-                Label("Add Your First Service", systemImage: "plus.circle.fill")
+                Text("Add Your First Service")
                     .font(.subheadline.bold())
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
+
+            Button("Scan My Network") { picker = .scan }
+                .font(.subheadline)
+                .buttonStyle(.smallTarget)
+                .foregroundStyle(.tint)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 48)

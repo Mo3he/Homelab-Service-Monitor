@@ -77,16 +77,6 @@ final class ServiceStore: ObservableObject {
         save()
     }
 
-    func remove(at offsets: IndexSet) {
-        for idx in offsets {
-            AppLogger.store.debug("Removing service: \(self.services[idx].name, privacy: .public)")
-            deleteCredentials(for: services[idx].id)
-            tombstones[services[idx].id] = Date()
-        }
-        services.remove(atOffsets: offsets)
-        save()
-    }
-
     func remove(id: UUID) {
         if let svc = services.first(where: { $0.id == id }) {
             AppLogger.store.debug("Removing service by id: \(svc.name, privacy: .public)")
