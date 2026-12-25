@@ -16,7 +16,7 @@ struct ProxmoxIntegration: ServiceIntegration {
         authReq.timeoutInterval = 8
         authReq.httpBody = FormBody.encode([("username", username), ("password", password)])
         let (authData, authResp) = try await IntegrationHTTP.session.data(for: authReq)
-        if wasRedirectedElsewhere(from: authURL, to: authResp.url) { throw IntegrationError.redirected }
+        if Redirect.happened(from: authURL, response: authResp) { throw IntegrationError.redirected }
         if let http = authResp as? HTTPURLResponse, http.statusCode == 401 { throw IntegrationError.authFailed }
 
         guard let authJSON = try? JSONSerialization.jsonObject(with: authData) as? [String: Any],

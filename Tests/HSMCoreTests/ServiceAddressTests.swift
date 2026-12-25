@@ -61,10 +61,40 @@ final class ServiceAddressTests: XCTestCase {
     }
 
     func testRedirects() {
-        func moved(_ a: String, _ b: String) -> Bool { wasRedirectedElsewhere(from: URL(string: a), to: URL(string: b)) }
+        func moved(_ a: String, _ b: String, _ code: Int = 200) -> Bool {
+            Redirect.happened(from: URL(string: a), to: URL(string: b), statusCode: code)
+        }
         XCTAssertTrue(moved("http://a.example:80/login", "https://a.example/login"))
         XCTAssertTrue(moved("https://a.example/login", "https://b.example/login"))
+        XCTAssertTrue(moved("https://a.example/login", "https://a.example/login", 307))
         XCTAssertFalse(moved("https://a.example:443/login", "https://A.example/web"))
+    }
+
+    func testHTTPSNeverRedirectsToHTTP() {
+        func downgrade(_ a: String, _ b: String) -> Bool {
+            Redirect.isDowngrade(from: URL(string: a), to: URL(string: b))
+        }
+        for host in ["nas.example", "nas.tail.ts.net", "nas.netbird.cloud", "100.64.0.5", "192.168.1.2"] {
+            XCTAssertTrue(downgrade("https://\(host)/", "http://\(host)/"), host)
+            XCTAssertTrue(downgrade("HTTPS://\(host)/", "HTTP://\(host)/"), host)
+            XCTAssertFalse(downgrade("http://\(host)/", "https://\(host)/"), host)
+            XCTAssertFalse(downgrade("https://\(host)/", "https://\(host)/web"), host)
+        }
+    }
+
+    /// Plain HTTP stays limited to the local network and the VPN addresses.
+    func testInfoPlistAllowsPlainHTTPOnlyForVPNs() throws {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("HSM/Info.plist")
+        let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+        let ats = try XCTUnwrap((plist as? [String: Any])?["NSAppTransportSecurity"] as? [String: Any])
+        XCTAssertEqual(Set(ats.keys), ["NSAllowsLocalNetworking", "NSExceptionDomains"])
+        let domains = try XCTUnwrap(ats["NSExceptionDomains"] as? [String: [String: Bool]])
+        XCTAssertEqual(Set(domains.keys), ["100.64.0.0/10", "ts.net", "netbird.cloud", "netbird.selfhosted"])
+        for (name, rules) in domains {
+            XCTAssertEqual(rules["NSExceptionAllowsInsecureHTTPLoads"], true, name)
+        }
     }
 
     func testHostParts() {

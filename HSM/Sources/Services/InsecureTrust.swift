@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Thread-safe — used from URLSession delegate callbacks (background queue) and from
 /// the main actor (when ServiceStore mutates).
-final class InsecureTrustRegistry: NSObject, URLSessionDelegate, @unchecked Sendable {
+final class InsecureTrustRegistry: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     static let shared = InsecureTrustRegistry()
 
     private let lock = NSLock()
@@ -22,6 +22,17 @@ final class InsecureTrustRegistry: NSObject, URLSessionDelegate, @unchecked Send
     func isTrusted(host: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return trustedHosts.contains(host.lowercased())
+    }
+
+    // MARK: - URLSessionTaskDelegate
+
+    /// Never follow a redirect from HTTPS to plain HTTP. The caller gets the redirect as the answer.
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        let old = response.url ?? task.currentRequest?.url
+        completionHandler(Redirect.isDowngrade(from: old, to: request.url) ? nil : request)
     }
 
     // MARK: - URLSessionDelegate

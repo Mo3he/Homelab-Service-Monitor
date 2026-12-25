@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking   // URLResponse on Linux
+#endif
 
 // Address, network and sign-in rules without any UI or Apple-only framework, so that
 // `swift test` can check them on any computer (see Package.swift).
@@ -154,14 +157,29 @@ enum JellyfinAuth {
     }
 }
 
-/// True when a request ended at another scheme, host or port than it was sent to. After such a
-/// redirect a POST login has become a GET and the Authorization header can be gone.
-func wasRedirectedElsewhere(from sent: URL?, to final: URL?) -> Bool {
-    guard let sent, let final else { return false }
-    func port(_ url: URL) -> Int? { url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80) }
-    return sent.scheme?.lowercased() != final.scheme?.lowercased()
-        || sent.host?.lowercased() != final.host?.lowercased()
-        || port(sent) != port(final)
+/// Redirects can lose a login, or carry it somewhere else.
+enum Redirect {
+    /// True for a redirect from HTTPS to anything else. It must not be followed: the key or
+    /// password in the request would be sent unencrypted.
+    static func isDowngrade(from old: URL?, to new: URL?) -> Bool {
+        old?.scheme?.lowercased() == "https" && new?.scheme?.lowercased() != "https"
+    }
+
+    /// True when the answer comes from another scheme, host or port than the request was sent to
+    /// (a POST login has then become a GET and the Authorization header can be gone), or is a
+    /// redirect that was not followed.
+    static func happened(from sent: URL?, to final: URL?, statusCode: Int?) -> Bool {
+        if let statusCode, (300..<400).contains(statusCode) { return true }
+        guard let sent, let final else { return false }
+        func port(_ url: URL) -> Int? { url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80) }
+        return sent.scheme?.lowercased() != final.scheme?.lowercased()
+            || sent.host?.lowercased() != final.host?.lowercased()
+            || port(sent) != port(final)
+    }
+
+    static func happened(from sent: URL?, response: URLResponse) -> Bool {
+        happened(from: sent, to: response.url, statusCode: (response as? HTTPURLResponse)?.statusCode)
+    }
 }
 
 /// Splits what a user types or pastes into a host field: "https://nas.example:8443/path".

@@ -76,8 +76,12 @@ extension ServiceIntegration {
         let (data, response) = try await IntegrationHTTP.session.data(for: request)
         if let http = response as? HTTPURLResponse {
             switch http.statusCode {
+            case 300..<400:
+                // Not followed, see InsecureTrustRegistry.
+                RefusalLog.current?.note(.redirected)
+                throw IntegrationError.redirected
             case 401, 403:
-                let error: IntegrationError = wasRedirectedElsewhere(from: url, to: http.url) ? .redirected : .authFailed
+                let error: IntegrationError = Redirect.happened(from: url, response: http) ? .redirected : .authFailed
                 RefusalLog.current?.note(error)
                 throw error
             case 429, 502, 503, 504:

@@ -104,7 +104,7 @@ struct QBittorrentIntegration: ServiceIntegration {
 
         let (data, response) = try await IntegrationHTTP.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw IntegrationError.unexpectedFormat }
-        if wasRedirectedElsewhere(from: url, to: http.url) { throw IntegrationError.redirected }
+        if Redirect.happened(from: url, response: http) { throw IntegrationError.redirected }
         return QBittorrentLogin(statusCode: http.statusCode,
                                 setCookie: http.value(forHTTPHeaderField: "Set-Cookie"),
                                 body: String(decoding: data.prefix(200), as: UTF8.self))
