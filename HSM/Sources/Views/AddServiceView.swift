@@ -26,6 +26,11 @@ struct AddServiceView: View {
     @State private var customPingPath: String
     @State private var latencyDegradedMs: String
     @State private var failoverHost: String
+    /// Empty/nil means "same as the primary address".
+    @State private var failoverPort: String
+    @State private var failoverScheme: ServiceScheme?
+    @State private var failoverAllowSelfSignedCert: Bool
+    @State private var homeNetworkOnly: Bool
     @State private var homeNetwork: String
 
     private static let intervalOptions: [(label: String, value: Double)] = [
@@ -69,6 +74,11 @@ struct AddServiceView: View {
         _customPingPath       = State(initialValue: existing?.customPingPath ?? "")
         _latencyDegradedMs    = State(initialValue: existing?.latencyDegradedMs.map { String(Int($0)) } ?? "")
         _failoverHost         = State(initialValue: existing?.failoverHost ?? "")
+        let second            = existing?.atSecondAddress
+        _failoverPort         = State(initialValue: second.flatMap { $0.port == existing?.port ? nil : String($0.port) } ?? "")
+        _failoverScheme       = State(initialValue: second.flatMap { $0.scheme == existing?.scheme ? nil : $0.scheme })
+        _failoverAllowSelfSignedCert = State(initialValue: second?.allowSelfSignedCert ?? false)
+        _homeNetworkOnly      = State(initialValue: existing?.homeNetworkOnly ?? false)
         _homeNetwork          = State(initialValue: existing?.homeNetwork ?? "")
         _customIcon           = State(initialValue: existing?.customIcon ?? existing.map { $0.serviceType.icon } ?? serviceType?.icon ?? "server.rack")
     }
@@ -258,14 +268,47 @@ struct AddServiceView: View {
         }
 
         Section {
-            TextField("Failover host (e.g. VPN address)", text: $failoverHost)
+            TextField("Host or IP address (optional)", text: $failoverHost)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
+                .onChange(of: failoverHost) { _, newValue in
+                    let parts = HostParts(newValue)
+                    if let s = parts.scheme, s.isHTTP == scheme.isHTTP { failoverScheme = s }
+                    if let p = parts.port, failoverPort.isEmpty { failoverPort = String(p) }
+                    if parts.host != newValue { failoverHost = parts.host }
+                }
+            if hasSecondAddress {
+                TextField(port.isEmpty ? "Port" : "Port (\(port) if empty)", text: $failoverPort)
+                    .keyboardType(.numberPad)
+                if scheme.isHTTP {
+                    Picker("Scheme", selection: $failoverScheme) {
+                        Text("Same (\(scheme.label))").tag(ServiceScheme?.none)
+                        Text("HTTP").tag(ServiceScheme?.some(.http))
+                        Text("HTTPS").tag(ServiceScheme?.some(.https))
+                    }
+                    if secondScheme == .https {
+                        Toggle("Allow self-signed certificate", isOn: $failoverAllowSelfSignedCert)
+                    }
+                }
+            }
         } header: {
-            Text("Network")
+            Text("Second address")
         } footer: {
-            Text("Failover host is tried when the primary is unreachable (useful for VPN/private network addresses).")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Tried when the first address can't be reached, for example a public or VPN address. Your login or API key is sent there too.")
+                if hasSecondAddress, secondScheme == .http, HostKind(host: failoverHost) != .local {
+                    Label("HTTP sends your login unencrypted, unless a VPN protects the connection. Use HTTPS for a public address.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+
+        Section {
+            Toggle("Only on my home network", isOn: $homeNetworkOnly)
+        } footer: {
+            Text("Pauses this service when you are away instead of reporting it as offline. Private IP addresses, and names that lead to one, are recognized without this.")
         }
 
         if scheme == .https {
@@ -283,7 +326,7 @@ struct AddServiceView: View {
                     .padding(.top, 1)
                 Text(effectiveType == .generic
                      ? "HSM will monitor HTTP status and response time."
-                     : "Detected as (effectiveType.displayName). HSM will fetch live metrics from its API.")
+                     : "Detected as \(effectiveType.displayName). HSM will fetch live metrics from its API.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -354,29 +397,16 @@ struct AddServiceView: View {
         return !host.trimmingCharacters(in: .whitespaces).isEmpty && Int(port) != nil
     }
 
+    private var hasSecondAddress: Bool { !failoverHost.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var secondScheme: ServiceScheme { scheme.isHTTP ? failoverScheme ?? scheme : scheme }
+
     // MARK: - Host sanitizer (self-hosted)
 
     private func sanitizeHost(_ raw: String) {
-        var value = raw
-        for prefix in ["https://", "http://", "tcp://"] {
-            if value.lowercased().hasPrefix(prefix) {
-                let schemeName = String(prefix.dropLast(3))
-                if let s = ServiceScheme(rawValue: schemeName) { scheme = s }
-                value = String(value.dropFirst(prefix.count))
-                break
-            }
-        }
-        if let slashIdx = value.firstIndex(of: "/") {
-            value = String(value[..<slashIdx])
-        }
-        if let colonIdx = value.lastIndex(of: ":") {
-            let potentialPort = String(value[value.index(after: colonIdx)...])
-            if let portNum = Int(potentialPort), portNum > 0, portNum <= 65535 {
-                value = String(value[..<colonIdx])
-                if port.isEmpty { port = String(portNum) }
-            }
-        }
-        if value != raw { host = value }
+        let parts = HostParts(raw)
+        if let s = parts.scheme { scheme = s }
+        if let p = parts.port, port.isEmpty { port = String(p) }
+        if parts.host != raw { host = parts.host }
     }
 
     // MARK: - Submit
@@ -414,6 +444,11 @@ struct AddServiceView: View {
             showValidationError = true
             return
         }
+        let secondPort = failoverPort.isEmpty ? portInt : Int(failoverPort) ?? 0
+        guard !hasSecondAddress || (1...65535).contains(secondPort) else {
+            showValidationError = true
+            return
+        }
         var service = Service(
             id: existing?.id ?? UUID(),
             name: trimmedName,
@@ -437,7 +472,14 @@ struct AddServiceView: View {
         service.latencyDegradedMs = Double(latencyDegradedMs).flatMap { $0 > 0 ? $0 : nil }
         service.customIcon   = customIcon != effectiveType.icon ? customIcon : nil
         let trimmedFailover  = failoverHost.trimmingCharacters(in: .whitespaces)
-        service.failoverHost = trimmedFailover.isEmpty ? nil : trimmedFailover
+        if !trimmedFailover.isEmpty {
+            // Port and scheme are always written, see `Service.keepingNewerFields`.
+            service.failoverHost   = trimmedFailover
+            service.failoverPort   = secondPort
+            service.failoverScheme = secondScheme
+            service.failoverAllowSelfSignedCert = secondScheme == .https && failoverAllowSelfSignedCert
+        }
+        service.homeNetworkOnly = homeNetworkOnly
         let trimmedSubnet    = homeNetwork.trimmingCharacters(in: .whitespaces)
         service.homeNetwork  = trimmedSubnet.isEmpty ? nil : trimmedSubnet
         onSave(service)

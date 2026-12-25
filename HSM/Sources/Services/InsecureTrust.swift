@@ -14,7 +14,7 @@ final class InsecureTrustRegistry: NSObject, URLSessionDelegate, @unchecked Send
     private override init() { super.init() }
 
     func reload(from services: [Service]) {
-        let hosts = Set(services.filter(\.allowSelfSignedCert).map { $0.host.lowercased() })
+        let hosts = Set(services.flatMap(\.trustedHosts))
         lock.lock(); defer { lock.unlock() }
         trustedHosts = hosts
     }

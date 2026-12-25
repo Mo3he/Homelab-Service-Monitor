@@ -97,11 +97,10 @@ struct SynologyIntegration: ServiceIntegration {
         if let code = otp, !code.isEmpty {
             items.append(URLQueryItem(name: "otp_code", value: code))
         }
-        var bodyComps = URLComponents()
-        bodyComps.queryItems = items
-        req.httpBody = bodyComps.percentEncodedQuery?.data(using: .utf8)
+        req.httpBody = FormBody.encode(items.map { ($0.name, $0.value ?? "") })
 
-        let (data, _) = try await IntegrationHTTP.session.data(for: req)
+        let (data, response) = try await IntegrationHTTP.session.data(for: req)
+        if wasRedirectedElsewhere(from: url, to: response.url) { throw IntegrationError.redirected }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw IntegrationError.unexpectedFormat
         }

@@ -6,39 +6,36 @@ import Darwin
 /// Monitors network path changes and probes whether local-network services are
 /// reachable on the current WiFi. No entitlements required.
 ///
-/// When the WiFi connection changes, a fast TCP probe is sent to the first local
-/// service in the store. If it responds, `isHomeNetwork` is true and all local
-/// services are checked normally. If not, local services are skipped and a banner
-/// is shown. The user can override with "Check anyway".
+/// When the network changes, a fast TCP probe is sent to the local services in the store.
+/// If one responds, all local services are checked normally. If not, they are skipped and
+/// a banner is shown. On WiFi the user can override with "Check anyway".
 @MainActor
 final class NetworkMonitor: ObservableObject {
     static let shared = NetworkMonitor()
 
-    @Published private(set) var isOnWiFi = true
     @Published private(set) var isConnected = true
-    @Published private(set) var likelyVPN = false
-
-    /// Result of the last local-network probe. `nil` means not yet probed.
-    @Published private(set) var isHomeNetwork: Bool? = nil
-    /// True while a probe is in flight.
+    /// What is known about reaching the home network from here.
+    @Published private var reachability = LocalReachability()
+    /// True from a network change until its probe has an answer.
     @Published private(set) var isProbing = false
-    /// User tapped "Check anyway" - stays true until the next network change.
-    @Published var userOverride = false
+    /// Names that resolved to private addresses only. Kept on this device, so that a name that
+    /// exists only on the home DNS is still known as local away from home.
+    @Published private var privateNames: Set<String>
     /// Current device IPv4 address on the active WiFi interface. Updated on each network change.
     @Published private(set) var currentLocalIP: String? = nil
 
+    var isOnWiFi: Bool { reachability.isOnWiFi }
+    var likelyVPN: Bool { reachability.likelyVPN }
+
     /// Whether we expect local-network services to be reachable right now.
-    var canReachLocal: Bool {
-        if userOverride { return true }
-        if likelyVPN { return true }
-        if !isOnWiFi { return false }
-        // While probing (or before first probe), be optimistic so we don't flash the banner
-        // or skip local services in background tasks before the probe has had a chance to run.
-        // If we're genuinely on a different network, the ping will fail and the error handler
-        // preserves last-known status once the probe result is available.
-        if isProbing { return isHomeNetwork ?? true }
-        guard let home = isHomeNetwork else { return true }
-        return home
+    var canReachLocal: Bool { reachability.canReachLocal }
+
+    /// Whether a service exists only in the home network, by its address, by what its name
+    /// resolved to, or because the user said so.
+    func isLocal(_ service: Service) -> Bool {
+        if service.isLocalNetwork { return true }
+        guard !service.serviceType.isCloudService, HostKind(host: service.host) == .name else { return false }
+        return privateNames.contains(HostKind.normalized(service.host))
     }
 
     /// Whether a specific service should be checked right now.
@@ -47,12 +44,27 @@ final class NetworkMonitor: ObservableObject {
         // produce a flood of timeouts that mark everything offline when the real cause
         // is a dropped connection (airplane mode, VPN failed to connect, etc.).
         guard isConnected else { return false }
-        guard service.isLocalNetwork else { return true }
-        // A configured failover host means the service may be reachable via VPN even when
-        // the primary local address is unreachable — always attempt so PingService can fall back.
-        if let fh = service.failoverHost, !fh.isEmpty { return true }
+        guard isLocal(service) else { return true }
+        // A second address may be reachable even when the primary local address is not —
+        // always attempt so PingService can fall back.
+        if service.atSecondAddress != nil { return true }
         return canReachLocal
     }
+
+    /// Whether a failed check says something about the service, and not about this network.
+    func failureCounts(for service: Service) -> Bool {
+        guard isConnected else { return false }
+        return !isLocal(service) || (canReachLocal && !isProbing)
+    }
+
+    private static let privateNamesKey = "hsm.privateNames"
+    /// Names looked up since the last network change.
+    private var lookedUpNames: Set<String> = []
+    /// Device address when a local service last answered.
+    private var lastHomeIP: String?
+    private var pathIsKnown = false
+    private var probeTask: Task<Void, Never>?
+    private var probeNumber = 0
 
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "net.mohome.hsm.networkMonitor")
@@ -61,6 +73,7 @@ final class NetworkMonitor: ObservableObject {
     private var debounceTask: Task<Void, Never>?
 
     private init() {
+        privateNames = Set(UserDefaults.standard.stringArray(forKey: Self.privateNamesKey) ?? [])
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }
@@ -71,33 +84,35 @@ final class NetworkMonitor: ObservableObject {
     }
 
     private func handlePathUpdate(_ path: NWPath) {
-        let wasOnWiFi = isOnWiFi
+        let wasOnWiFi = reachability.isOnWiFi
+        let wasConnected = isConnected
+        pathIsKnown = true
         isConnected = path.status == .satisfied
-        isOnWiFi = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
-        likelyVPN = path.usesInterfaceType(.other)
+        reachability.isOnWiFi = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
+        reachability.likelyVPN = path.usesInterfaceType(.other)
+        currentLocalIP = isOnWiFi ? Self.currentWiFiIPv4() : nil
 
-        if !isOnWiFi {
-            debounceTask?.cancel()
-            isHomeNetwork = nil
-            userOverride = false
-            currentLocalIP = nil
+        // Another kind of network: forget the old answer and the user's "Refresh anyway".
+        if isOnWiFi != wasOnWiFi || isConnected != wasConnected {
+            reachability.userOverride = false
+            reachability.probe = nil
+        }
+        lookedUpNames = []
+
+        debounceTask?.cancel()
+        guard isConnected else {
+            probeTask?.cancel()
+            probeTask = nil
+            isProbing = false
             return
         }
-
-        // WiFi state changed (was off, now on): reset override so a fresh probe runs.
-        if isOnWiFi != wasOnWiFi {
-            userOverride = false
-        }
-
-        currentLocalIP = Self.currentWiFiIPv4()
-
         // Debounce: NWPathMonitor often fires multiple updates in quick succession.
         // Wait briefly before probing to coalesce them into a single probe.
-        debounceTask?.cancel()
+        isProbing = true
         debounceTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s
             guard !Task.isCancelled else { return }
-            await self.probeLocalReachability()
+            await self.probeAgain()
         }
     }
 
@@ -128,43 +143,150 @@ final class NetworkMonitor: ObservableObject {
         return nil
     }
 
+    /// Whether a VPN interface has an IPv4 address. The system's own tunnels have only IPv6 ones.
+    private static func hasTunnel() -> Bool {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return false }
+        defer { freeifaddrs(list) }
+        var next = list
+        while let entry = next {
+            next = entry.pointee.ifa_next
+            let name = String(cString: entry.pointee.ifa_name)
+            if ["utun", "ipsec", "ppp"].contains(where: name.hasPrefix),
+               entry.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_INET) { return true }
+        }
+        return false
+    }
+
     /// Re-run the local reachability probe (e.g. after user taps "Check anyway").
     func reprobeAndOverride() {
-        userOverride = true
-        Task { await probeLocalReachability() }
+        reachability.userOverride = true
+        Task { await probeAgain() }
     }
 
     // MARK: - Probe
 
-    /// Attempts a fast TCP connection to local services in the store, trying each in turn.
-    /// If any responds within 2 seconds, we're on the home network.
-    private func probeLocalReachability() async {
-        let localServices = ServiceStore.shared.services.filter(\.isLocalNetwork)
-        guard !localServices.isEmpty else {
-            // No local services configured - nothing to probe
-            isHomeNetwork = true
-            return
-        }
-
+    /// Starts a new probe and waits for it. A newer probe replaces one that is still running.
+    ///
+    /// Runs on every kind of network: on mobile data it is the only way to notice a VPN that
+    /// carries just the home addresses. It opens a TCP connection and sends no data.
+    func probeAgain() async {
+        probeTask?.cancel()
+        probeNumber += 1
+        let number = probeNumber
         isProbing = true
-        defer { isProbing = false }
-
-        // Try all local services concurrently; succeed as soon as any one responds
-        let reachable = await withTaskGroup(of: Bool.self) { group in
-            for service in localServices {
-                let port = UInt16(clamping: service.port)
-                guard port > 0 else { continue }
-                group.addTask { await self.quickTCPProbe(host: service.host, port: port) }
+        let task = Task { @MainActor in
+            await self.lookUpNames()
+            let answered = await self.anyLocalServiceAnswers()
+            guard number == self.probeNumber, !Task.isCancelled else { return }
+            if let answered {
+                // Through a VPN an answer says nothing about the network the device is in.
+                if answered { self.lastHomeIP = Self.hasTunnel() ? nil : self.currentLocalIP }
+                self.reachability.probe = LocalReachability.result(
+                    answered: answered, deviceIP: self.currentLocalIP, lastHomeIP: self.lastHomeIP)
+            } else {
+                self.reachability.probe = nil   // nothing to ask, so nothing is known
             }
-            for await result in group {
-                if result {
-                    group.cancelAll()
-                    return true
-                }
+            self.isProbing = false
+        }
+        probeTask = task
+        await task.value
+    }
+
+    /// For background tasks: the system may have woken the app on another network, so wait for
+    /// a fresh answer before anything is checked.
+    func refreshForBackgroundTask() async {
+        for _ in 0..<10 where !pathIsKnown {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard isConnected else { return }
+        await probeAgain()
+    }
+
+    /// Tries all local services at once; true as soon as any one answers, nil without any.
+    private func anyLocalServiceAnswers() async -> Bool? {
+        let targets = ServiceStore.shared.services
+            .filter { isLocal($0) && $0.port > 0 }
+            .map { (host: $0.host, port: UInt16(clamping: $0.port)) }
+        guard !targets.isEmpty else { return nil }
+        return await withTaskGroup(of: Bool.self) { group in
+            for (host, port) in targets {
+                group.addTask { await self.quickTCPProbe(host: host, port: port) }
+            }
+            for await result in group where result {
+                group.cancelAll()
+                return true
             }
             return false
         }
-        isHomeNetwork = reachable
+    }
+
+    // MARK: - Names
+
+    /// Looks up names that were not looked up on this network yet and remembers which ones lead
+    /// to private addresses only. A name without an answer keeps what was known: away from home
+    /// a home-only name does not exist. A public answer makes the service a public one again.
+    func lookUpNames() async {
+        let names = Set(ServiceStore.shared.services
+            .filter { !$0.serviceType.isCloudService && HostKind(host: $0.host) == .name }
+            .map { HostKind.normalized($0.host) })
+            .subtracting(lookedUpNames)
+        guard !names.isEmpty else { return }
+        lookedUpNames.formUnion(names)
+
+        let answers = await withTaskGroup(of: (String, [String]).self) { group in
+            for name in names { group.addTask { (name, await Self.addresses(of: name)) } }
+            var all: [String: [String]] = [:]
+            for await (name, addresses) in group { all[name] = addresses }
+            return all
+        }
+        var known = privateNames
+        for (name, addresses) in answers where !addresses.isEmpty {
+            if HostKind.allPrivate(addresses) { known.insert(name) } else { known.remove(name) }
+        }
+        guard known != privateNames else { return }
+        privateNames = known
+        UserDefaults.standard.set(known.sorted(), forKey: Self.privateNamesKey)
+    }
+
+    /// DNS lookup that gives up after 2 seconds.
+    private nonisolated static func addresses(of name: String) async -> [String] {
+        await withCheckedContinuation { continuation in
+            let state = ProbeState()
+            let queue = DispatchQueue(label: "net.mohome.hsm.lookup")
+            DispatchQueue.global(qos: .utility).async {
+                let found = resolve(name)
+                queue.async {
+                    guard !state.resumed else { return }
+                    state.resumed = true
+                    continuation.resume(returning: found)
+                }
+            }
+            queue.asyncAfter(deadline: .now() + 2) {
+                guard !state.resumed else { return }
+                state.resumed = true
+                continuation.resume(returning: [])
+            }
+        }
+    }
+
+    private nonisolated static func resolve(_ name: String) -> [String] {
+        var hints = addrinfo()
+        hints.ai_socktype = SOCK_STREAM
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(name, nil, &hints, &list) == 0 else { return [] }
+        defer { freeaddrinfo(list) }
+        var found: [String] = []
+        var next = list
+        while let info = next {
+            next = info.pointee.ai_next
+            var text = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(info.pointee.ai_addr, info.pointee.ai_addrlen, &text, socklen_t(text.count),
+                           nil, 0, NI_NUMERICHOST) == 0 {
+                found.append(String(cString: text))
+            }
+        }
+        return found
     }
 
     /// Fast TCP connect with a 2-second timeout. Returns true if the port is open.
@@ -209,8 +331,8 @@ final class NetworkMonitor: ObservableObject {
     }
 }
 
-/// Reference-type holder for the probe's `resumed` flag. Both the state-update closure
-/// and the timeout closure run serially on `NetworkMonitor.probeQueue`, so no atomic is
+/// Reference-type holder for the probe's `resumed` flag. All closures that
+/// touch it run on one serial queue, so no atomic is
 /// needed.
 private final class ProbeState: @unchecked Sendable {
     var resumed = false

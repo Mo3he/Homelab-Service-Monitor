@@ -30,6 +30,8 @@ enum BackgroundRefreshCoordinator {
         var newErrors   = live.metricsError
         var pendingStoreUpdates: [Service] = []
 
+        await network.refreshForBackgroundTask()
+
         // Pre-filter: determine which services to check (synchronous, no I/O).
         var toCheck: [(Service, ServiceStatus)] = []
         for service in services {
@@ -48,8 +50,6 @@ enum BackgroundRefreshCoordinator {
                     var liveEntry = ServiceLiveData(lastChecked: Date())
 
                     if service.serviceType.isCloudService {
-                        let integration = IntegrationProvider.integration(for: service)
-
                         // A failed cloud check (or one that comes back empty because every
                         // sub-request inside the integration silently swallowed an error) is
                         // often just a momentary network blip, not a real degradation. Mirror
@@ -83,7 +83,7 @@ enum BackgroundRefreshCoordinator {
                         }
 
                         do {
-                            var fetched = try await integration.fetchMetrics(service: service)
+                            var fetched = try await IntegrationProvider.fetchMetrics(for: service)
                             fetched = applyMetricOrder(fetched, serviceID: service.id)
                             if fetched.isEmpty {
                                 degradeCloud(errorMessage: nil)
@@ -144,12 +144,9 @@ enum BackgroundRefreshCoordinator {
                         AppLogger.refresh.info("[BG] \(service.name, privacy: .public) -> \(liveEntry.status.rawValue, privacy: .public) (\(Int(result.latencyMs))ms)")
                         await MainActor.run { LiveDataStore.shared.consecutiveFailures[service.id] = 0 }
                     } catch {
-                        // If connectivity dropped entirely while the check was in flight,
-                        // preserve last-known status.
-                        if !network.isConnected { return }
-                        // If the network probe says we're not on the local network, preserve
-                        // last-known status instead of marking offline.
-                        if service.isLocalNetwork && !network.canReachLocal { return }
+                        // No connection, or a local service away from home: preserve the
+                        // last-known status instead of marking it offline.
+                        if !network.failureCounts(for: service) { return }
                         // Cancelled or connection-lost errors are transient — iOS resets open
                         // TCP connections when suspending the app. Not a genuine outage.
                         if let ue = error as? URLError, ue.code == .cancelled || ue.code == .networkConnectionLost {
@@ -171,19 +168,7 @@ enum BackgroundRefreshCoordinator {
                         liveEntry.status = .offline
                         newLiveData[service.id] = liveEntry
                         newMetrics[service.id]  = []
-                        let certError: Bool
-                        if let urlError = error as? URLError,
-                           (urlError.code == .serverCertificateUntrusted || urlError.code == .serverCertificateHasUnknownRoot),
-                           !service.allowSelfSignedCert {
-                            certError = true
-                        } else {
-                            certError = false
-                        }
-                        if certError {
-                            newErrors[service.id] = "Certificate not trusted. Enable \"Allow Self-Signed Certificate\" in Edit."
-                        } else {
-                            newErrors.removeValue(forKey: service.id)
-                        }
+                        newErrors[service.id] = offlineHint(for: error, service: service)
                         historyStore.record(serviceID: service.id, status: .offline, latencyMs: nil)
                         uptimeStore.record(serviceID: service.id, status: .offline)
                         pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
@@ -214,9 +199,10 @@ enum BackgroundRefreshCoordinator {
                         await NotificationService.postRecoveryAlert(for: service)
                     }
 
-                    let integration = IntegrationProvider.integration(for: service)
                     do {
-                        var fetched = try await integration.fetchMetrics(service: service)
+                        // Metrics must come from the address that answered.
+                        let target = liveEntry.usingFailover ? service.atSecondAddress ?? service : service
+                        var fetched = try await IntegrationProvider.fetchMetrics(for: target)
                         if fetched.isEmpty && liveEntry.status != .offline {
                             updateResponseTime(in: &newMetrics, serviceID: service.id, latencyMs: liveEntry.latencyMs)
                         } else {

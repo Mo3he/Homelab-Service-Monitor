@@ -4,8 +4,32 @@ protocol ServiceIntegration {
     func fetchMetrics(service: Service) async throws -> [ServiceMetric]
 }
 
+/// Notes that a server refused the credentials while one integration runs. Most integrations
+/// send several requests and ignore the failed ones; this keeps "all refused" from looking like
+/// "no data".
+final class RefusalLog: @unchecked Sendable {
+    @TaskLocal static var current: RefusalLog?
+
+    private let lock = NSLock()
+    private var stored: IntegrationError?
+
+    var error: IntegrationError? { lock.withLock { stored } }
+    func note(_ error: IntegrationError) { lock.withLock { stored = stored ?? error } }
+}
+
 // Factory
 enum IntegrationProvider {
+    /// Fetches the metrics of a service. Throws when there are none because the server refused
+    /// the credentials.
+    static func fetchMetrics(for service: Service) async throws -> [ServiceMetric] {
+        let log = RefusalLog()
+        let metrics = try await RefusalLog.$current.withValue(log) {
+            try await integration(for: service).fetchMetrics(service: service)
+        }
+        if metrics.isEmpty, let error = log.error { throw error }
+        return metrics
+    }
+
     static func integration(for service: Service) -> ServiceIntegration {
         switch service.serviceType {
         case .glances:       return GlancesIntegration()
@@ -53,7 +77,9 @@ extension ServiceIntegration {
         if let http = response as? HTTPURLResponse {
             switch http.statusCode {
             case 401, 403:
-                throw IntegrationError.authFailed
+                let error: IntegrationError = wasRedirectedElsewhere(from: url, to: http.url) ? .redirected : .authFailed
+                RefusalLog.current?.note(error)
+                throw error
             case 429, 502, 503, 504:
                 throw IntegrationError.transient(retryAfter: parseRetryAfter(http))
             case 500...:

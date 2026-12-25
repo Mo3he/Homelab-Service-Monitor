@@ -49,13 +49,11 @@ actor PingService {
             AppLogger.ping.info("\(service.name, privacy: .public) OK — \(Int(result.latencyMs))ms HTTP \(result.httpStatusCode.map(String.init) ?? "n/a", privacy: .public)")
             return result
         } catch {
-            guard let failover = service.failoverHost, !failover.trimmingCharacters(in: .whitespaces).isEmpty else {
+            guard let alt = service.atSecondAddress else {
                 AppLogger.ping.error("\(service.name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 throw error
             }
-            AppLogger.ping.info("\(service.name, privacy: .public) primary failed, trying failover host")
-            var alt = service
-            alt.host = failover.trimmingCharacters(in: .whitespaces)
+            AppLogger.ping.info("\(service.name, privacy: .public) primary failed, trying second address")
             var result = try await doCheck(alt, using: failoverSession, timeout: timeout)
             result.usedFailover = true
             AppLogger.ping.info("\(service.name, privacy: .public) OK via failover — \(Int(result.latencyMs))ms HTTP \(result.httpStatusCode.map(String.init) ?? "n/a", privacy: .public)")
@@ -112,12 +110,15 @@ actor PingService {
     // MARK: - TCP
 
     private func tcpCheck(host: String, port: Int, timeout: Double = 5) async throws -> Double {
+        guard let endpointPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)), port > 0 else {
+            throw CheckError.invalidURL
+        }
         let start = Date()
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let endpoint = NWEndpoint.hostPort(
                 host: NWEndpoint.Host(host),
-                port: NWEndpoint.Port(integerLiteral: UInt16(port))
+                port: endpointPort
             )
             let connection = NWConnection(to: endpoint, using: .tcp)
             let once = OnceFlag()

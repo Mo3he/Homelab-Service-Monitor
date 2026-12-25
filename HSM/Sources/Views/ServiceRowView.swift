@@ -7,10 +7,8 @@ struct ServiceRowView: View {
     private var liveEntry: ServiceLiveData? { live.liveData[service.id] }
     private var metrics: [ServiceMetric] { live.visibleMetrics(for: service.id) }
     private var effectiveStatus: ServiceStatus { live.effectiveStatus(for: service) }
-    private var certError: String? {
-        guard effectiveStatus == .offline, let msg = live.metricsError[service.id],
-              msg.contains("Certificate") else { return nil }
-        return msg
+    private var offlineHint: String? {
+        effectiveStatus == .offline ? live.metricsError[service.id] : nil
     }
 
     private var displayLatency: Double?     { liveEntry?.latencyMs      ?? service.latencyMs }
@@ -114,7 +112,7 @@ struct ServiceRowView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            if let hint = certError {
+            if let hint = offlineHint {
                 Label(hint, systemImage: "lock.trianglebadge.exclamationmark")
                     .font(.caption2)
                     .foregroundStyle(.orange)

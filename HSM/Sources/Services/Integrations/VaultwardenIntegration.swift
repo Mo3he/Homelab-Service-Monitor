@@ -8,7 +8,7 @@ struct VaultwardenIntegration: ServiceIntegration {
         guard let aliveURL = URL(string: "\(base)/alive") else { throw IntegrationError.badURL }
         var aliveReq = URLRequest(url: aliveURL)
         aliveReq.timeoutInterval = 8
-        let (_, aliveResp) = try await URLSession.shared.data(for: aliveReq)
+        let (_, aliveResp) = try await IntegrationHTTP.session.data(for: aliveReq)
         let alive = (aliveResp as? HTTPURLResponse)?.statusCode == 200
 
         var metrics: [ServiceMetric] = [

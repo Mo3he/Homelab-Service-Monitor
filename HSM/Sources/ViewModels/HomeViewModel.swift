@@ -40,6 +40,10 @@ final class HomeViewModel: ObservableObject {
     /// Service IDs whose check is currently in-flight. Used by nextCheckDue() to avoid
     /// re-scheduling a service that is already timing out (e.g. a slow TCP failover).
     private var inFlightServiceIDs: Set<UUID> = []
+    /// When each service was last tried. A failed try does not always change `lastChecked`, and
+    /// without this the loop repeats it every second: "Retries Before Offline" is used up within
+    /// seconds, and a service with a second address is tried nonstop away from home.
+    private var lastTried: [UUID: Date] = [:]
 
     private let groupOrderKey = "hsm.groupOrder"
     private var groupOrderCache: [String] = []
@@ -249,6 +253,8 @@ final class HomeViewModel: ObservableObject {
         haptic.prepare()
         #endif
         Task {
+            // A VPN may have been turned on since the last probe.
+            if !network.canReachLocal { await network.probeAgain() }
             await performBackgroundRefresh(force: true)
             isRefreshing = false
             #if !targetEnvironment(macCatalyst)
@@ -261,6 +267,7 @@ final class HomeViewModel: ObservableObject {
     /// Shows a per-row checking indicator. Writes to liveData AND persists to store.
     func checkAndFetch(_ service: Service) async {
         if DemoMode.isEnabled { return }
+        await network.lookUpNames()
         if !network.canReachService(service) { return }
         guard store.services.contains(where: { $0.id == service.id }) else { return }
 
@@ -295,8 +302,9 @@ final class HomeViewModel: ObservableObject {
                 // A cancelled error means the request was interrupted (TCP reset, iOS
                 // killed the task, etc.) — not a genuine service outage. Preserve the
                 // previous status so a single hiccup doesn't flip the row to offline.
-                if (error as? URLError)?.code == .cancelled {
-                    AppLogger.refresh.info("checkAndFetch: \(service.name, privacy: .public) ping cancelled (transient), preserving previous status")
+                let code = (error as? URLError)?.code
+                if code == .cancelled || code == .networkConnectionLost || !network.failureCounts(for: service) {
+                    AppLogger.refresh.info("checkAndFetch: \(service.name, privacy: .public) ping cancelled or no route (transient), preserving previous status")
                     return
                 }
                 let failures = (live.consecutiveFailures[service.id] ?? 0) + 1
@@ -315,8 +323,7 @@ final class HomeViewModel: ObservableObject {
                 live.setLive(ServiceLiveData(status: .offline, lastChecked: updated.lastChecked), for: service.id)
                 store.update(updated)
                 live.setMetrics([], for: service.id)
-                let certError = isTLSCertError(error) && !service.allowSelfSignedCert
-                live.setError(certError ? "Certificate not trusted. Enable \"Allow Self-Signed Certificate\" in Edit." : nil, for: service.id)
+                live.setError(offlineHint(for: error, service: service), for: service.id)
                 recordTransition(previousStatus: previousStatus, service: updated,
                                  errorDetail: statusEventErrorDetail(error))
                 historyStore.record(serviceID: service.id, status: .offline, latencyMs: nil)
@@ -339,12 +346,10 @@ final class HomeViewModel: ObservableObject {
                                      usingFailover: usingFailover), for: updated.id)
         store.update(updated)
 
-        if usingFailover, let fh = service.failoverHost {
-            updated.host = fh.trimmingCharacters(in: .whitespaces)
-        }
-        let integration = IntegrationProvider.integration(for: updated)
+        // Metrics must come from the address that answered.
+        let target = usingFailover ? updated.atSecondAddress ?? updated : updated
         do {
-            var fetched = try await integration.fetchMetrics(service: updated)
+            var fetched = try await IntegrationProvider.fetchMetrics(for: target)
             if let latency = updated.latencyMs {
                 fetched.append(ServiceMetric(label: "Response Time", value: "\(Int(latency)) ms", icon: "clock", color: .secondary))
             }
@@ -376,7 +381,7 @@ final class HomeViewModel: ObservableObject {
                 // Preserve last-good metrics; just surface the error message so the user
                 // knows the row is being throttled/backed off, not stale.
                 live.setError(error.localizedDescription, for: updated.id)
-            case .serviceError, .unexpectedFormat, .badURL:
+            case .serviceError, .unexpectedFormat, .badURL, .redirected:
                 live.setMetrics([], for: updated.id)
                 live.setError(error.localizedDescription, for: updated.id)
                 if service.serviceType.isCloudService {
@@ -394,13 +399,6 @@ final class HomeViewModel: ObservableObject {
     }
 
     // MARK: - Helpers
-
-    /// Returns true when an error is a TLS certificate validation failure (e.g. self-signed cert).
-    private func isTLSCertError(_ error: Error) -> Bool {
-        guard let urlError = error as? URLError else { return false }
-        return urlError.code == .serverCertificateUntrusted ||
-               urlError.code == .serverCertificateHasUnknownRoot
-    }
 
     // MARK: - Mutations
 
@@ -434,9 +432,15 @@ final class HomeViewModel: ObservableObject {
         MetricAlertStore.shared.removeAllRules(for: service.id)
         historyStore.remove(serviceID: service.id)
         uptimeStore.remove(serviceID: service.id)
-        KeychainHelper.delete(account: "ugnas-session-\(service.id.uuidString)")
-        KeychainHelper.delete(account: "ugnas-trust-\(service.id.uuidString)")
+        deleteSessions(for: service.id)
         store.remove(id: service.id)
+    }
+
+    /// Session and trusted-device tokens that the NAS integrations keep in the Keychain.
+    private func deleteSessions(for id: UUID) {
+        for prefix in ["ugnas-session-", "ugnas-trust-", "synology-session-", "synology-device-"] {
+            KeychainHelper.delete(account: prefix + id.uuidString)
+        }
     }
 
     func removeServices(at offsets: IndexSet) {
@@ -447,8 +451,7 @@ final class HomeViewModel: ObservableObject {
             MetricAlertStore.shared.removeAllRules(for: id)
             historyStore.remove(serviceID: id)
             uptimeStore.remove(serviceID: id)
-            KeychainHelper.delete(account: "ugnas-session-\(id.uuidString)")
-            KeychainHelper.delete(account: "ugnas-trust-\(id.uuidString)")
+            deleteSessions(for: id)
         }
         store.remove(at: offsets)
     }
@@ -698,10 +701,15 @@ final class HomeViewModel: ObservableObject {
             // Services whose check is in-flight are treated as not-yet-due so the loop
             // doesn't pile up checks during a slow TCP timeout or failover attempt.
             if inFlightServiceIDs.contains(service.id) { return interval }
-            guard let last = live.liveData[service.id]?.lastChecked ?? service.lastChecked else { return 1 }
+            guard let last = lastTry(of: service) else { return 1 }
             return max(interval - now.timeIntervalSince(last), 1)
         }
         return durations.min() ?? refreshInterval
+    }
+
+    private func lastTry(of service: Service) -> Date? {
+        [live.liveData[service.id]?.lastChecked ?? service.lastChecked, lastTried[service.id]]
+            .compactMap { $0 }.max()
     }
 
     /// Silent background refresh. Writes ONLY to `liveData` and `metrics` — never to
@@ -714,6 +722,7 @@ final class HomeViewModel: ObservableObject {
         let now = Date()
         let current = store.services
         guard !current.isEmpty else { return }
+        await network.lookUpNames()
 
         // Accumulate all results locally; apply in one batch at the end.
         // These never touch vm.services or any @Published on HomeViewModel.
@@ -727,8 +736,7 @@ final class HomeViewModel: ObservableObject {
             guard !Task.isCancelled else { break }
             if !force {
                 let interval = service.checkInterval ?? refreshInterval
-                let lastCheck = live.liveData[service.id]?.lastChecked ?? service.lastChecked
-                let due = lastCheck.map { now.timeIntervalSince($0) >= interval } ?? true
+                let due = lastTry(of: service).map { now.timeIntervalSince($0) >= interval } ?? true
                 guard due else { continue }
             }
             if !network.canReachService(service) { continue }
@@ -743,6 +751,7 @@ final class HomeViewModel: ObservableObject {
         // their checks are running (prevents re-scheduling during slow TCP timeouts).
         let inFlightIDs = Set(toCheck.map { $0.0.id })
         inFlightServiceIDs.formUnion(inFlightIDs)
+        for id in inFlightIDs { lastTried[id] = now }
         defer { inFlightServiceIDs.subtract(inFlightIDs) }
 
         // Run all due checks concurrently so a slow/timing-out service doesn't block others.
@@ -753,8 +762,6 @@ final class HomeViewModel: ObservableObject {
                     var liveEntry = ServiceLiveData(lastChecked: Date())
 
                     if service.serviceType.isCloudService {
-                        let integration = IntegrationProvider.integration(for: service)
-
                         // A failed cloud check (or one that comes back empty because every
                         // sub-request inside the integration silently swallowed an error) is
                         // often just a momentary network blip, not a real degradation. Mirror
@@ -784,7 +791,7 @@ final class HomeViewModel: ObservableObject {
                         }
 
                         do {
-                            var fetched = try await integration.fetchMetrics(service: service)
+                            var fetched = try await IntegrationProvider.fetchMetrics(for: service)
                             fetched = self.applyMetricOrder(fetched, serviceID: service.id)
                             if fetched.isEmpty {
                                 degradeCloud(errorMessage: nil, recordEvent: true)
@@ -816,7 +823,7 @@ final class HomeViewModel: ObservableObject {
                                 self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
                             case .transient:
                                 newErrors[service.id] = e.localizedDescription
-                            case .serviceError, .unexpectedFormat, .badURL:
+                            case .serviceError, .unexpectedFormat, .badURL, .redirected:
                                 degradeCloud(errorMessage: e.localizedDescription, recordEvent: false)
                             }
                         } catch {
@@ -843,14 +850,9 @@ final class HomeViewModel: ObservableObject {
                         }
                         self.live.consecutiveFailures[service.id] = 0
                     } catch {
-                        // If connectivity dropped entirely while the check was in flight,
-                        // preserve last-known status — the failure is the network's fault,
-                        // not the service's.
-                        if !self.network.isConnected { return }
-                        // If the network probe says we're not on the local network, preserve
-                        // last-known status instead of marking offline — mirrors the behaviour
-                        // of non-failover local services that are skipped entirely when off-network.
-                        if service.isLocalNetwork && !self.network.canReachLocal { return }
+                        // No connection, or a local service away from home: preserve the
+                        // last-known status — the failure is the network's fault, not the service's.
+                        if !self.network.failureCounts(for: service) { return }
                         // Cancelled or connection-lost errors are transient — iOS resets open
                         // TCP connections when suspending the app. Not a genuine outage.
                         if let ue = error as? URLError, ue.code == .cancelled || ue.code == .networkConnectionLost {
@@ -870,7 +872,7 @@ final class HomeViewModel: ObservableObject {
                         liveEntry.status = .offline
                         newLiveData[service.id] = liveEntry
                         newMetrics[service.id]  = []
-                        newErrors.removeValue(forKey: service.id)
+                        newErrors[service.id] = offlineHint(for: error, service: service)
                         var tmp = service; tmp.status = .offline
                         self.recordTransition(previousStatus: previousStatus, service: tmp,
                                              errorDetail: statusEventErrorDetail(error))
@@ -886,13 +888,10 @@ final class HomeViewModel: ObservableObject {
                     self.historyStore.record(serviceID: service.id, status: liveEntry.status, latencyMs: liveEntry.latencyMs)
                     self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
 
-                    var serviceForMetrics = service
-                    if liveEntry.usingFailover, let fh = service.failoverHost {
-                        serviceForMetrics.host = fh.trimmingCharacters(in: .whitespaces)
-                    }
-                    let integration = IntegrationProvider.integration(for: serviceForMetrics)
+                    // Metrics must come from the address that answered.
+                    let target = liveEntry.usingFailover ? service.atSecondAddress ?? service : service
                     do {
-                        var fetched = try await integration.fetchMetrics(service: serviceForMetrics)
+                        var fetched = try await IntegrationProvider.fetchMetrics(for: target)
                         if fetched.isEmpty && liveEntry.status != .offline {
                             // Integration returned nothing (e.g. all sub-requests timed
                             // out after returning from background). Keep previous metrics
@@ -921,7 +920,7 @@ final class HomeViewModel: ObservableObject {
                         case .transient:
                             // Preserve last-good metrics on transient failures.
                             newErrors[service.id] = e.localizedDescription
-                        case .serviceError, .unexpectedFormat, .badURL:
+                        case .serviceError, .unexpectedFormat, .badURL, .redirected:
                             newErrors[service.id] = e.localizedDescription
                         }
                     } catch {

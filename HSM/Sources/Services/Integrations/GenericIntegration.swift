@@ -7,7 +7,7 @@ struct GenericIntegration: ServiceIntegration {
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
         request.timeoutInterval = 5
-        let (_, response) = try await URLSession.shared.data(for: request)
+        let (_, response) = try await IntegrationHTTP.session.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         return [ServiceMetric(
             label: "HTTP Status",
@@ -22,6 +22,8 @@ enum IntegrationError: LocalizedError, Equatable {
     case badURL
     case unexpectedFormat
     case authFailed
+    /// The address redirects to another one and the sign-in got lost on the way.
+    case redirected
     /// Transient upstream issue (429/502/503/504). Caller should preserve previous
     /// metrics and back off rather than wipe the row.
     case transient(retryAfter: TimeInterval?)
@@ -33,6 +35,7 @@ enum IntegrationError: LocalizedError, Equatable {
         case .badURL:                     return "Invalid URL"
         case .unexpectedFormat:           return "Unexpected API response"
         case .authFailed:                 return "Authentication failed"
+        case .redirected:                 return "This address redirects to another one. Enter the final address (often HTTPS) in Edit."
         case .transient(let retryAfter):
             if let r = retryAfter { return "Temporarily unavailable. Retry in \(Int(r))s." }
             return "Temporarily unavailable. Backing off."

@@ -43,7 +43,7 @@ struct NginxProxyManagerIntegration: ServiceIntegration {
             tokenReq.httpMethod = "POST"
             tokenReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
             tokenReq.httpBody = try? JSONSerialization.data(withJSONObject: ["identity": email, "secret": password])
-            let (tokenData, tokenResp) = try await URLSession.shared.data(for: tokenReq)
+            let (tokenData, tokenResp) = try await IntegrationHTTP.session.data(for: tokenReq)
             guard let http = tokenResp as? HTTPURLResponse, http.statusCode == 200,
                   let tokenJSON = try? JSONSerialization.jsonObject(with: tokenData) as? [String: Any],
                   let newToken = tokenJSON["token"] as? String else {

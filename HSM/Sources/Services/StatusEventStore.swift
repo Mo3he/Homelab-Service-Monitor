@@ -77,6 +77,22 @@ final class StatusEventStore: ObservableObject {
 }
 
 /// Returns a human-readable failure reason suitable for display in the Status Log.
+/// What the user can change when a check fails for a reason other than an outage, or nil.
+func offlineHint(for error: Error, service: Service) -> String? {
+    guard let code = (error as? URLError)?.code else { return nil }
+    switch code {
+    case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot:
+        // With a second address the error comes from that one.
+        let target = service.atSecondAddress ?? service
+        return target.allowSelfSignedCert ? nil
+            : "Certificate not trusted. Enable \"Allow Self-Signed Certificate\" in Edit."
+    case .appTransportSecurityRequiresSecureConnection:
+        return "The system blocks plain HTTP to this address. Use HTTPS or the local IP address in Edit."
+    default:
+        return nil
+    }
+}
+
 func statusEventErrorDetail(_ error: Error) -> String {
     if let ie = error as? IntegrationError {
         return ie.localizedDescription
@@ -88,6 +104,8 @@ func statusEventErrorDetail(_ error: Error) -> String {
         case .cannotFindHost:                  return "Host not found"
         case .networkConnectionLost:           return "Network connection lost"
         case .notConnectedToInternet:          return "No internet connection"
+        case .appTransportSecurityRequiresSecureConnection:
+                                               return "Plain HTTP blocked by the system for this address"
         case .serverCertificateUntrusted,
              .serverCertificateHasUnknownRoot: return "Certificate not trusted"
         case .badServerResponse:               return "Bad server response"

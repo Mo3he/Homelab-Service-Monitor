@@ -14,13 +14,9 @@ struct ProxmoxIntegration: ServiceIntegration {
         authReq.httpMethod = "POST"
         authReq.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         authReq.timeoutInterval = 8
-        var bodyComponents = URLComponents()
-        bodyComponents.queryItems = [
-            URLQueryItem(name: "username", value: username),
-            URLQueryItem(name: "password", value: password)
-        ]
-        authReq.httpBody = bodyComponents.percentEncodedQuery?.data(using: .utf8)
-        let (authData, authResp) = try await URLSession.shared.data(for: authReq)
+        authReq.httpBody = FormBody.encode([("username", username), ("password", password)])
+        let (authData, authResp) = try await IntegrationHTTP.session.data(for: authReq)
+        if wasRedirectedElsewhere(from: authURL, to: authResp.url) { throw IntegrationError.redirected }
         if let http = authResp as? HTTPURLResponse, http.statusCode == 401 { throw IntegrationError.authFailed }
 
         guard let authJSON = try? JSONSerialization.jsonObject(with: authData) as? [String: Any],

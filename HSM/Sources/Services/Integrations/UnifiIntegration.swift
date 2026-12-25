@@ -15,7 +15,7 @@ struct UnifiIntegration: ServiceIntegration {
         loginReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
         loginReq.timeoutInterval = 8
         loginReq.httpBody = try? JSONSerialization.data(withJSONObject: ["username": username, "password": password])
-        let (_, loginResp) = try await URLSession.shared.data(for: loginReq)
+        let (_, loginResp) = try await IntegrationHTTP.session.data(for: loginReq)
         if let http = loginResp as? HTTPURLResponse, http.statusCode == 400 { throw IntegrationError.authFailed }
 
         // Fetch stats

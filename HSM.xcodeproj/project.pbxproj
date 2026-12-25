@@ -20,6 +20,7 @@
 		219F96F3E576DEE039DD06F6 /* HSMApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 956071762425D572DF455781 /* HSMApp.swift */; };
 		2A4F9621D703B3CCC9859ED4 /* DemoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3675AE7276B8B35F89B6D47 /* DemoMode.swift */; };
 		2B4A18E3189DB316E0FC0680 /* Service.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95553AE0749371F81C6238C2 /* Service.swift */; };
+		5EA4ADD2E55000000000A001 /* ServiceAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000A002 /* ServiceAddress.swift */; };
 		33DA5DD57BF0F70C74BF73AF /* UGreenNASIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2F9072CAF8E07E84FE8854 /* UGreenNASIntegration.swift */; };
 		398DE573F51FB6C82E75325F /* MetricHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764C9EF5EA093CD9AE560F38 /* MetricHistoryStore.swift */; };
 		3AFA5FBB24093838A6C09867 /* OverallHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A6B608AE5A0D7E65EAB1E70 /* OverallHealthView.swift */; };
@@ -180,6 +181,7 @@
 		92A43D5BA65F550173ACC407 /* EventLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventLogView.swift; sourceTree = "<group>"; };
 		9517BCF3608FBA1D18C1C6B9 /* PiholeIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiholeIntegration.swift; sourceTree = "<group>"; };
 		95553AE0749371F81C6238C2 /* Service.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Service.swift; sourceTree = "<group>"; };
+		5EA4ADD2E55000000000A002 /* ServiceAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceAddress.swift; sourceTree = "<group>"; };
 		956071762425D572DF455781 /* HSMApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HSMApp.swift; sourceTree = "<group>"; };
 		97020C2F600350D476AC7CB4 /* GlancesIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlancesIntegration.swift; sourceTree = "<group>"; };
 		9F2A8DC30F8FEDEE843FCAB4 /* MetricAlertsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricAlertsSettingsView.swift; sourceTree = "<group>"; };
@@ -401,6 +403,7 @@
 				764C9EF5EA093CD9AE560F38 /* MetricHistoryStore.swift */,
 				BE076AFDAA0AFF2735951A7F /* MetricSummarySchedule.swift */,
 				95553AE0749371F81C6238C2 /* Service.swift */,
+				5EA4ADD2E55000000000A002 /* ServiceAddress.swift */,
 				59451E5ADC3FB571105756E7 /* ServiceMetric.swift */,
 				51C63ABB22D20F0ADD2B0238 /* ServiceStatus.swift */,
 				9218FF6AEE1118609A191CB0 /* ServiceType.swift */,
@@ -568,6 +571,7 @@
 				AEE09A0BC4DAE739F1CC99BE /* ProxmoxIntegration.swift in Sources */,
 				AFDFDA399BC5E9779F04E7FD /* QBittorrentIntegration.swift in Sources */,
 				2B4A18E3189DB316E0FC0680 /* Service.swift in Sources */,
+				5EA4ADD2E55000000000A001 /* ServiceAddress.swift in Sources */,
 				F9F69EE92770846B44BB1D5B /* ServiceDetailView.swift in Sources */,
 				81FFFC1254B8C100896B9329 /* ServiceDiscoveryView.swift in Sources */,
 				577694588966A1F6B679BBE6 /* ServiceIntegration.swift in Sources */,

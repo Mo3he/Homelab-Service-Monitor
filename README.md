@@ -31,7 +31,8 @@ Dedicated monitoring for cloud APIs that don't require a host or port - just an 
 Cloud services skip the TCP/HTTP ping entirely and derive their status from whether the API call succeeds.
 
 ### Smart network handling
-- Automatically pauses local-only services when you're off your home network
+- Automatically pauses local-only services when you're off your home network, including names that lead to a private address
+- Optional second address per service, with its own port and HTTP or HTTPS, tried when the first one can't be reached
 - Uses a concurrent TCP probe, not WiFi SSID (no location permission needed)
 - Per-service check intervals (30s to 15 min, independent of the global setting)
 
@@ -64,7 +65,7 @@ Cloud services skip the TCP/HTTP ping entirely and derive their status from whet
 - Onboarding flow on first launch
 
 ### Data
-- Credentials stored securely in the system Keychain with iCloud Keychain sync enabled, so API keys and passwords are available across your own devices without ever leaving Apple's secure enclave
+- Credentials stored securely in the system Keychain with iCloud Keychain sync enabled, so API keys and passwords are available across your own devices through Apple's end-to-end encrypted iCloud Keychain
 - iCloud KV sync for configuration across devices: service list, metric alert rules, summary notification schedules, app settings, and view customization (group/metric ordering, hidden metrics). Device-specific settings (appearance, biometric lock, background refresh cadence) stay local
 - Export services as JSON
 - Export uptime report as a self-contained HTML file

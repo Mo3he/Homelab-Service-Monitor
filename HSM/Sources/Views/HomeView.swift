@@ -141,7 +141,7 @@ struct HomeView: View {
         List {
             if !network.isConnected {
                 noInternetBanner
-            } else if !network.canReachLocal && vm.services.contains(where: \.isLocalNetwork) {
+            } else if !network.canReachLocal && vm.services.contains(where: { network.isLocal($0) }) {
                 networkBanner
             }
             if isSearchActive {
@@ -219,14 +219,16 @@ struct HomeView: View {
                         .font(.subheadline.bold())
                     Text(network.isOnWiFi
                          ? "Local services couldn't be reached on this WiFi. They are paused to avoid timeouts."
-                         : "Local services are paused while you're away from your home network.")
+                         : "Local services are paused while you're away from your home network. Turned on a VPN? Check again.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if network.isOnWiFi {
-                    Button("Refresh anyway") {
-                        network.reprobeAndOverride()
+                if !network.isProbing {
+                    // Off WiFi only a VPN can lead home. Look again instead of overriding:
+                    // checks that cannot arrive would report every service as offline.
+                    Button(network.isOnWiFi ? "Refresh anyway" : "Check again") {
+                        if network.isOnWiFi { network.reprobeAndOverride() } else { vm.refreshAll() }
                     }
                     .font(.caption.bold())
                     .buttonStyle(.bordered)

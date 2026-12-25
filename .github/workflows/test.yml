@@ -1,0 +1,33 @@
+name: Test
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        destination: ["generic/platform=iOS Simulator", "generic/platform=macOS,variant=Mac Catalyst"]
+    steps:
+      - uses: actions/checkout@v4
+      # Compiles only: no signing, no upload.
+      - run: >
+          xcodebuild build -project HSM.xcodeproj -scheme HSM
+          -destination "${{ matrix.destination }}" CODE_SIGNING_ALLOWED=NO -quiet

@@ -99,6 +99,8 @@ struct HSMApp: App {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                     Task { @MainActor in await SummaryNotificationManager.shared.rescheduleAll() }
+                    // The device may be on another network, or on a VPN, than when it was left.
+                    if !DemoMode.isEnabled { Task { @MainActor in await NetworkMonitor.shared.probeAgain() } }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     UNUserNotificationCenter.current().setBadgeCount(0)

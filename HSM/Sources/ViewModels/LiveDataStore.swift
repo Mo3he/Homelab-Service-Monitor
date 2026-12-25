@@ -31,7 +31,7 @@ final class LiveDataStore: ObservableObject {
     func effectiveStatus(for service: Service) -> ServiceStatus {
         if checkingIDs.contains(service.id) { return .checking }
         let status = liveData[service.id]?.status ?? service.status
-        if service.isLocalNetwork && !NetworkMonitor.shared.canReachService(service) && status == .offline {
+        if status == .offline && NetworkMonitor.shared.isLocal(service) && !NetworkMonitor.shared.canReachService(service) {
             return .unknown
         }
         return status

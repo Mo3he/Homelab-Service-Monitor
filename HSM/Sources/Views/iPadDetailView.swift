@@ -43,7 +43,7 @@ struct iPadDetailView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         HStack(spacing: 16) {
-                            if let url = service.url {
+                            if let url = (live.liveData[serviceID]?.usingFailover == true ? service.atSecondAddress : service)?.url {
                                 Button { openURL(url) } label: {
                                     Label("Open", systemImage: "safari")
                                 }
@@ -84,9 +84,9 @@ struct iPadDetailView: View {
                         Text(usingFailover ? (service.failoverDisplayURL ?? service.displayURL) : service.displayURL)
                             .font(.caption).foregroundStyle(.secondary)
                         if usingFailover {
-                            Label("Failover", systemImage: "arrow.triangle.2.circlepath")
+                            Label("Second address", systemImage: "arrow.triangle.2.circlepath")
                                 .font(.caption2).foregroundStyle(.orange)
-                        } else if service.isLocalNetwork {
+                        } else if NetworkMonitor.shared.isLocal(service) {
                             Label("Local", systemImage: "wifi")
                                 .font(.caption2).foregroundStyle(.tertiary)
                         }

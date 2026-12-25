@@ -45,7 +45,7 @@ struct ServiceDetailView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Done") { dismiss() }
                     }
-                    if let url = service.url {
+                    if let url = (live.liveData[serviceID]?.usingFailover == true ? service.atSecondAddress : service)?.url {
                         ToolbarItem(placement: .principal) {
                             Link(destination: url) {
                                 Text("Open in Browser")
@@ -92,11 +92,11 @@ struct ServiceDetailView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         if usingFailover {
-                            Label("Failover", systemImage: "arrow.triangle.2.circlepath")
+                            Label("Second address", systemImage: "arrow.triangle.2.circlepath")
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                                 .labelStyle(.titleAndIcon)
-                        } else if service.isLocalNetwork {
+                        } else if NetworkMonitor.shared.isLocal(service) {
                             Label("Local", systemImage: "wifi")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)

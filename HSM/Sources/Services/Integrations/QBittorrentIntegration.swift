@@ -5,12 +5,13 @@ struct QBittorrentIntegration: ServiceIntegration {
         let base = baseURL(service)
 
         // Attempt login if credentials are provided; fail fast with a clear message if they're wrong.
+        // Everything else (network, redirect, odd answer) propagates with its own message.
         var cookie: String? = nil
         if let user = service.username, !user.isEmpty {
-            do {
-                cookie = try await login(base: base, username: user, password: service.password ?? "")
-            } catch is IntegrationError {
-                // Genuine auth failure (server responded but rejected credentials).
+            switch try await login(base: base, username: user, password: service.password ?? "") {
+            case .accepted(let session):
+                cookie = session   // nil: this server needs no session, e.g. behind a trusted proxy
+            case .refused:
                 return [ServiceMetric(
                     label: "Auth failed",
                     value: "Check username & password",
@@ -18,13 +19,15 @@ struct QBittorrentIntegration: ServiceIntegration {
                     color: .red,
                     isAlert: true
                 )]
+            case .unexpected(let statusCode):
+                if (200..<300).contains(statusCode) { throw IntegrationError.unexpectedFormat }
+                throw IntegrationError.serviceError(statusCode: statusCode)
             }
-            // Network errors propagate so the caller preserves previous metrics.
         }
 
         // Build headers as a `let` so the `async let` fetches don't capture a `var`
         // (which Swift 6 mode rejects as a data race).
-        let headers: [String: String] = cookie.map { ["Cookie": "SID=\($0)"] } ?? [:]
+        let headers: [String: String] = cookie.map { ["Cookie": $0] } ?? [:]
 
         guard let transferURL = URL(string: "\(base)/api/v2/transfer/info"),
               let torrentsURL = URL(string: "\(base)/api/v2/torrents/info"),
@@ -40,8 +43,8 @@ struct QBittorrentIntegration: ServiceIntegration {
         let torrents = try? await torrentsResult as? [[String: Any]]
         let mainData = try? await mainDataResult as? [String: Any]
 
-        // If both fail with no cookie, auth is probably required but not configured.
-        if t == nil, torrents == nil, cookie == nil {
+        // If both fail without a login, auth is probably required but not configured.
+        if t == nil, torrents == nil, service.username?.isEmpty != false {
             return [ServiceMetric(
                 label: "Auth may be required",
                 value: "Swipe → Edit to add credentials",
@@ -90,30 +93,21 @@ struct QBittorrentIntegration: ServiceIntegration {
         return metrics
     }
 
-    private func login(base: String, username: String, password: String) async throws -> String {
+    private func login(base: String, username: String, password: String) async throws -> QBittorrentLogin {
         guard let url = URL(string: "\(base)/api/v2/auth/login") else { throw IntegrationError.badURL }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpShouldHandleCookies = false
-        let user = username.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let pass = password.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        request.httpBody = "username=\(user)&password=\(pass)".data(using: .utf8)
+        request.httpBody = FormBody.encode([("username", username), ("password", password)])
 
-        let (_, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              let setCookie = http.value(forHTTPHeaderField: "Set-Cookie") else {
-            throw IntegrationError.authFailed
-        }
-        // Parse SID from Set-Cookie header directly — avoids shared cookie storage races
-        for part in setCookie.components(separatedBy: ";") {
-            let kv = part.trimmingCharacters(in: .whitespaces)
-            if kv.hasPrefix("SID=") {
-                return String(kv.dropFirst(4))
-            }
-        }
-        throw IntegrationError.authFailed
+        let (data, response) = try await IntegrationHTTP.session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw IntegrationError.unexpectedFormat }
+        if wasRedirectedElsewhere(from: url, to: http.url) { throw IntegrationError.redirected }
+        return QBittorrentLogin(statusCode: http.statusCode,
+                                setCookie: http.value(forHTTPHeaderField: "Set-Cookie"),
+                                body: String(decoding: data.prefix(200), as: UTF8.self))
     }
 
     private func formatSpeed(_ bps: Int) -> String {

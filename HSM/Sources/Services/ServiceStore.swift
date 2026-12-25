@@ -230,7 +230,7 @@ final class ServiceStore: ObservableObject {
     /// iOS must not resume a cached TLS session from a time when allowSelfSignedCert was
     /// enabled, bypassing the auth challenge.
     private func syncTrustRegistryIfChanged() {
-        let trustedHosts = Set(services.filter(\.allowSelfSignedCert).map { $0.host.lowercased() })
+        let trustedHosts = Set(services.flatMap(\.trustedHosts))
         guard trustedHosts != lastTrustedHosts else { return }
         lastTrustedHosts = trustedHosts
         InsecureTrustRegistry.shared.reload(from: services)
@@ -293,7 +293,7 @@ final class ServiceStore: ObservableObject {
                 case (.none, .none): useRemote = false
                 }
                 if useRemote {
-                    var updated = remoteService
+                    var updated = remoteService.keepingNewerFields(of: local)
                     updated.status         = local.status
                     updated.latencyMs      = local.latencyMs
                     updated.lastChecked    = local.lastChecked
@@ -376,6 +376,9 @@ final class ServiceStore: ObservableObject {
             return copy
         }
         AppLogger.store.info("Loaded \(self.services.count) service(s) from storage")
+        // Older builds kept the list, credentials included, in the standard defaults. The App
+        // Group copy has replaced it, so do not leave the old one behind.
+        if defaults != UserDefaults.standard { UserDefaults.standard.removeObject(forKey: key) }
         // Persist immediately so any migrated credentials land in the new Keychain format
         // and are removed from UserDefaults.
         save()

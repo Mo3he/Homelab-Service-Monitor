@@ -29,6 +29,15 @@ struct Service: Identifiable, Codable, Hashable {
     var customIcon: String?
     /// Fallback host (e.g. VPN address) tried if the primary host is unreachable.
     var failoverHost: String?
+    /// Port and scheme of the second address. nil = same as the primary address, which is also
+    /// what data written by 1.1.2 and older means.
+    var failoverPort: Int?
+    var failoverScheme: ServiceScheme?
+    /// Same opt-in as `allowSelfSignedCert`, for the second address.
+    var failoverAllowSelfSignedCert: Bool?
+    /// User setting: this service only exists in the home network, so never report it as offline
+    /// elsewhere. nil/false = decide from the address.
+    var homeNetworkOnly: Bool?
     /// Subnet prefix this service lives on (e.g. "192.168.1"). Only checked when device
     /// IP matches this prefix; ignored if nil (any local network).
     var homeNetwork: String?
@@ -48,6 +57,7 @@ struct Service: Identifiable, Codable, Hashable {
         case checkInterval, notificationsEnabled
         case allowSelfSignedCert, customPingPath, latencyDegradedMs
         case customIcon, failoverHost, homeNetwork, definitionRevision
+        case failoverPort, failoverScheme, failoverAllowSelfSignedCert, homeNetworkOnly
     }
 
     init(id: UUID = UUID(), name: String, host: String, port: Int, scheme: ServiceScheme = .http,
@@ -97,6 +107,12 @@ struct Service: Identifiable, Codable, Hashable {
         failoverHost         = try c.decodeIfPresent(String.self,   forKey: .failoverHost)
         homeNetwork          = try c.decodeIfPresent(String.self,   forKey: .homeNetwork)
         definitionRevision   = try c.decodeIfPresent(Date.self,     forKey: .definitionRevision)
+        // `try?`: one bad value here must not make the whole service list unreadable.
+        failoverPort         = (try? c.decodeIfPresent(Int.self,    forKey: .failoverPort))
+            .flatMap { $0 }.flatMap { (1...65535).contains($0) ? $0 : nil }
+        failoverScheme       = (try? c.decodeIfPresent(ServiceScheme.self, forKey: .failoverScheme)).flatMap { $0 }
+        failoverAllowSelfSignedCert = (try? c.decodeIfPresent(Bool.self, forKey: .failoverAllowSelfSignedCert)).flatMap { $0 }
+        homeNetworkOnly      = (try? c.decodeIfPresent(Bool.self,   forKey: .homeNetworkOnly)).flatMap { $0 }
     }
 
     var url: URL? {
@@ -135,23 +151,46 @@ struct Service: Identifiable, Codable, Hashable {
 
     var icon: String { customIcon ?? serviceType.icon }
 
-    var failoverDisplayURL: String? {
-        guard let fh = failoverHost, !fh.isEmpty else { return nil }
-        return "\(scheme.rawValue)://\(fh):\(port)"
+    /// This service at its second address, or nil when none is set.
+    var atSecondAddress: Service? {
+        guard let host = failoverHost?.trimmingCharacters(in: .whitespaces), !host.isEmpty else { return nil }
+        var copy = self
+        copy.host = host
+        copy.port = failoverPort ?? port
+        copy.scheme = failoverScheme ?? scheme
+        copy.allowSelfSignedCert = failoverAllowSelfSignedCert ?? false
+        return copy
     }
 
-    /// Whether this service is only reachable on a local network (private IP or .local hostname).
+    var failoverDisplayURL: String? { atSecondAddress?.displayURL }
+
+    /// Hosts for which the user accepts any certificate.
+    var trustedHosts: [String] {
+        [self, atSecondAddress].compactMap { $0 }
+            .filter(\.allowSelfSignedCert)
+            .map { $0.host.lowercased() }
+    }
+
+    /// Takes over the newer fields from this device's copy when `remote` was last edited by an
+    /// app version that does not know them (1.1.2 and older drop them when they save).
+    /// This version always writes port and scheme together with a second address, and always
+    /// writes `homeNetworkOnly` when a service is edited, so missing means "unknown", not "removed".
+    func keepingNewerFields(of local: Service) -> Service {
+        var result = self
+        if failoverPort == nil, failoverScheme == nil,
+           let host = failoverHost, host == local.failoverHost {
+            result.failoverPort = local.failoverPort
+            result.failoverScheme = local.failoverScheme
+            result.failoverAllowSelfSignedCert = local.failoverAllowSelfSignedCert
+        }
+        if homeNetworkOnly == nil { result.homeNetworkOnly = local.homeNetworkOnly }
+        return result
+    }
+
+    /// Whether the address alone shows that this service is in a local network. For names see
+    /// `NetworkMonitor.isLocal`, which also knows what they resolve to.
     var isLocalNetwork: Bool {
-        let h = host.lowercased()
-        if h.hasSuffix(".local") || h == "localhost" { return true }
-        // RFC 1918 private ranges + link-local
-        let parts = h.split(separator: ".").compactMap { UInt8($0) }
-        guard parts.count == 4 else { return false }
-        if parts[0] == 10 { return true }
-        if parts[0] == 172 && (16...31).contains(parts[1]) { return true }
-        if parts[0] == 192 && parts[1] == 168 { return true }
-        if parts[0] == 169 && parts[1] == 254 { return true }
-        return false
+        !serviceType.isCloudService && (homeNetworkOnly == true || HostKind(host: host) == .local)
     }
 }
 

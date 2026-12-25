@@ -6,7 +6,7 @@ struct JellyfinIntegration: ServiceIntegration {
             return [ServiceMetric(label: "API key required", value: "Swipe → Edit", icon: "key.fill", color: .orange)]
         }
         let base = baseURL(service)
-        let headers = ["X-MediaBrowser-Token": token]
+        let headers = JellyfinAuth.headers(token: token)
 
         async let infoResult     = fetchJSON(url: URL(string: "\(base)/System/Info")!,           headers: headers)
         async let sessionsResult = fetchJSON(url: URL(string: "\(base)/Sessions?activeWithinSeconds=960")!, headers: headers)

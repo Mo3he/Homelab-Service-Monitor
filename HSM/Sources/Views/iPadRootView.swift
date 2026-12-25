@@ -83,7 +83,7 @@ struct iPadRootView: View {
         List(selection: $selectedServiceID) {
             if !network.isConnected {
                 noInternetBanner
-            } else if !network.canReachLocal && vm.services.contains(where: \.isLocalNetwork) {
+            } else if !network.canReachLocal && vm.services.contains(where: { network.isLocal($0) }) {
                 networkBanner
             }
             if !vm.services.isEmpty {
@@ -210,10 +210,10 @@ struct iPadRootView: View {
                 Text(network.isOnWiFi ? "Local services may be unreachable on this WiFi." : "Off WiFi - local services paused.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if network.isOnWiFi {
-                    Button("Check") { network.reprobeAndOverride() }
-                        .font(.caption.bold()).buttonStyle(.bordered).controlSize(.small)
+                Button("Check") {
+                    if network.isOnWiFi { network.reprobeAndOverride() } else { vm.refreshAll() }
                 }
+                .font(.caption.bold()).buttonStyle(.bordered).controlSize(.small)
             }
         }
     }

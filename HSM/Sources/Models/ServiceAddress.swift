@@ -1,0 +1,188 @@
+import Foundation
+
+// Address, network and sign-in rules without any UI or Apple-only framework, so that
+// `swift test` can check them on any computer (see Package.swift).
+
+/// What kind of address a host is.
+enum HostKind: Equatable {
+    /// Only reachable in the home network: private IP, `.local`, a name without a dot, `.lan` and similar.
+    case local
+    /// An IP address that is not in a private range. VPN addresses (100.64.0.0/10) count here too.
+    case otherAddress
+    /// A name. Only a DNS lookup shows whether it belongs to the home network.
+    case name
+
+    private static let localSuffixes = [".local", ".lan", ".home.arpa", ".internal", ".localdomain"]
+
+    init(host raw: String) {
+        let host = HostKind.normalized(raw)
+        if let v4 = HostKind.ipv4(host) {
+            self = HostKind.isPrivate(v4) ? .local : .otherAddress
+        } else if host.contains(":") {
+            self = HostKind.isPrivateIPv6(host) ? .local : .otherAddress
+        } else if host == "localhost" || (!host.isEmpty && !host.contains("."))
+                    || HostKind.localSuffixes.contains(where: host.hasSuffix) {
+            self = .local
+        } else {
+            self = .name
+        }
+    }
+
+    /// Lowercase, without brackets around an IPv6 address and without the final dot of a full name.
+    static func normalized(_ raw: String) -> String {
+        var host = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        if host.hasSuffix(".") { host = String(host.dropLast()) }
+        return host
+    }
+
+    /// True when a name's addresses all belong to a private network. One public address is
+    /// enough to make the service reachable from outside.
+    static func allPrivate(_ addresses: [String]) -> Bool {
+        !addresses.isEmpty && addresses.allSatisfy { HostKind(host: $0) == .local }
+    }
+
+    private static func ipv4(_ host: String) -> [UInt8]? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        let bytes = parts.compactMap { UInt8($0) }
+        return parts.count == 4 && bytes.count == 4 ? bytes : nil
+    }
+
+    private static func isPrivate(_ b: [UInt8]) -> Bool {
+        b[0] == 10 || b[0] == 127
+            || (b[0] == 172 && (16...31).contains(b[1]))
+            || (b[0] == 192 && b[1] == 168)
+            || (b[0] == 169 && b[1] == 254)
+    }
+
+    private static func isPrivateIPv6(_ host: String) -> Bool {
+        if host == "::1" { return true }
+        guard let first = host.split(separator: ":", omittingEmptySubsequences: false).first,
+              let value = UInt16(first, radix: 16) else { return false }
+        return value & 0xFE00 == 0xFC00 || value & 0xFFC0 == 0xFE80   // fc00::/7, fe80::/10
+    }
+}
+
+/// Decides whether services in the home network are expected to answer.
+struct LocalReachability: Equatable {
+    var userOverride = false
+    var isOnWiFi = true
+    var likelyVPN = false
+    /// Result of the last probe. nil = not probed on this network yet.
+    var probe: Bool?
+
+    /// A probe result always wins. iOS does not reliably report a VPN that carries only part of
+    /// the traffic, and a VPN that is on does not have to lead home. Without a result, Wi-Fi or
+    /// a VPN is taken as a good sign and mobile data is not.
+    var canReachLocal: Bool {
+        if userOverride { return true }
+        return probe ?? (isOnWiFi || likelyVPN)
+    }
+
+    /// When no service answers although the device still has the address it had when one did,
+    /// the network is the same and the services are really down. Pausing would hide the outage.
+    static func result(answered: Bool, deviceIP: String?, lastHomeIP: String?) -> Bool {
+        answered || (deviceIP != nil && deviceIP == lastHomeIP)
+    }
+}
+
+/// Text for `application/x-www-form-urlencoded` bodies. `.urlQueryAllowed` and `URLComponents`
+/// leave "+" (and the first one also "&") as they are, which breaks passwords that contain them.
+enum FormBody {
+    private static let allowed = CharacterSet(charactersIn:
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+    static func encode(_ fields: [(name: String, value: String)]) -> Data {
+        let pairs = fields.map { "\(escape($0.name))=\(escape($0.value))" }
+        return Data(pairs.joined(separator: "&").utf8)
+    }
+
+    static func escape(_ text: String) -> String {
+        text.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
+}
+
+/// Reads the answer of qBittorrent's login request.
+enum QBittorrentLogin: Equatable {
+    /// `cookie` is "NAME=value", or nil when the server needs no session.
+    case accepted(cookie: String?)
+    case refused
+    /// Not an answer about the login at all (redirect, proxy error, other server).
+    case unexpected(statusCode: Int)
+
+    /// Up to 5.x a wrong password gives 200 with "Fails."; newer versions answer 401.
+    /// 403 means that the address is banned after too many attempts.
+    init(statusCode: Int, setCookie: String?, body: String) {
+        switch statusCode {
+        case 401, 403:
+            self = .refused
+        case 200..<300:
+            let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text == "Fails." {
+                self = .refused
+            } else if let cookie = QBittorrentLogin.sessionCookie(in: setCookie) {
+                self = .accepted(cookie: cookie)
+            } else if text.isEmpty || text == "Ok." {
+                self = .accepted(cookie: nil)
+            } else {
+                self = .unexpected(statusCode: statusCode)
+            }
+        default:
+            self = .unexpected(statusCode: statusCode)
+        }
+    }
+
+    /// The session cookie is "SID", or "QBT_SID_<port>" on newer servers. A proxy can add its own
+    /// cookies, which URLSession joins into one line with commas.
+    static func sessionCookie(in header: String?) -> String? {
+        guard let header else { return nil }
+        for part in header.components(separatedBy: CharacterSet(charactersIn: ";,")) {
+            let pair = part.trimmingCharacters(in: .whitespaces)
+            guard let equals = pair.firstIndex(of: "=") else { continue }
+            let name = pair[..<equals]
+            let value = pair[pair.index(after: equals)...]
+            if (name == "SID" || name.hasPrefix("QBT_SID_")) && !value.isEmpty { return pair }
+        }
+        return nil
+    }
+}
+
+/// Jellyfin 12 ignores `X-MediaBrowser-Token` unless old sign-in methods are turned on again.
+enum JellyfinAuth {
+    static func headers(token: String) -> [String: String] {
+        ["Authorization": "MediaBrowser Token=\"\(FormBody.escape(token))\""]
+    }
+}
+
+/// True when a request ended at another scheme, host or port than it was sent to. After such a
+/// redirect a POST login has become a GET and the Authorization header can be gone.
+func wasRedirectedElsewhere(from sent: URL?, to final: URL?) -> Bool {
+    guard let sent, let final else { return false }
+    func port(_ url: URL) -> Int? { url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80) }
+    return sent.scheme?.lowercased() != final.scheme?.lowercased()
+        || sent.host?.lowercased() != final.host?.lowercased()
+        || port(sent) != port(final)
+}
+
+/// Splits what a user types or pastes into a host field: "https://nas.example:8443/path".
+struct HostParts: Equatable {
+    var host: String
+    var port: Int?
+    var scheme: ServiceScheme?
+
+    init(_ raw: String) {
+        var value = raw
+        for candidate in ServiceScheme.allCases where value.lowercased().hasPrefix(candidate.rawValue + "://") {
+            scheme = candidate
+            value = String(value.dropFirst(candidate.rawValue.count + 3))
+            break
+        }
+        if let slash = value.firstIndex(of: "/") { value = String(value[..<slash]) }
+        if let colon = value.lastIndex(of: ":"),
+           let number = Int(value[value.index(after: colon)...]), (1...65535).contains(number) {
+            value = String(value[..<colon])
+            port = number
+        }
+        host = value
+    }
+}

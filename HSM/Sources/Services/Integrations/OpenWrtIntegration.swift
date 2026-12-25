@@ -18,7 +18,7 @@ struct OpenWrtIntegration: ServiceIntegration {
         loginReq.httpMethod = "POST"
         loginReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
         loginReq.httpBody = try? JSONSerialization.data(withJSONObject: loginBody)
-        let (loginData, _) = try await URLSession.shared.data(for: loginReq)
+        let (loginData, _) = try await IntegrationHTTP.session.data(for: loginReq)
 
         guard let loginJSON = try? JSONSerialization.jsonObject(with: loginData) as? [String: Any],
               let result = loginJSON["result"] as? [Any],
@@ -103,7 +103,7 @@ struct OpenWrtIntegration: ServiceIntegration {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let (data, _) = try await IntegrationHTTP.session.data(for: req)
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let result = json["result"] as? [Any],
               result.count >= 2,
