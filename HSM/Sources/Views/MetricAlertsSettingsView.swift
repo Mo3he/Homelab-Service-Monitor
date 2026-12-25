@@ -32,7 +32,7 @@ struct MetricAlertsSettingsView: View {
                 ContentUnavailableView(
                     "No Metric Alerts",
                     systemImage: "bell.slash",
-                    description: Text("Open a service's detail view and tap the bell icon on a metric to set up an alert.")
+                    description: Text("Open a service's detail view and tap one of its values, then Alert.")
                 )
             } else {
                 List {
@@ -105,8 +105,8 @@ struct MetricAlertsSettingsView: View {
             return "When value changes"
         case .threshold:
             var parts: [String] = []
-            if let a = rule.thresholdAbove { parts.append("above \(formatThresholdValue(a))") }
-            if let b = rule.thresholdBelow { parts.append("below \(formatThresholdValue(b))") }
+            if let a = rule.thresholdAbove { parts.append("Above \(formatThresholdValue(a))") }
+            if let b = rule.thresholdBelow { parts.append("Below \(formatThresholdValue(b))") }
             return parts.isEmpty ? "Custom threshold" : parts.joined(separator: ", ")
         }
     }

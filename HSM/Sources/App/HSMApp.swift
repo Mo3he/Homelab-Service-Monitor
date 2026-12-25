@@ -38,8 +38,24 @@ private final class NotificationResponseHandler: NSObject, UNUserNotificationCen
 
 // MARK: - App
 
+#if targetEnvironment(macCatalyst)
+/// Only for the Mac menu bar: Duplicate, Move, Rename and Export As are for documents, which this
+/// app does not have. SwiftUI's command groups do not reach them.
+final class MacMenuDelegate: UIResponder, UIApplicationDelegate {
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+        builder.remove(menu: .document)
+    }
+}
+#endif
+
 @main
 struct HSMApp: App {
+    #if targetEnvironment(macCatalyst)
+    @UIApplicationDelegateAdaptor(MacMenuDelegate.self) private var macMenu
+    #endif
+
     private let bgTaskID = "net.mohome.hsm.refresh"
     private let bgProcessingTaskID = "net.mohome.hsm.processing"
     private let notifDelegate = NotificationResponseHandler()

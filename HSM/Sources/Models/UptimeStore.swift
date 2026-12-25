@@ -43,6 +43,9 @@ final class UptimeStore {
 
     // MARK: - Query
 
+    /// When this service was first checked, as far as the records go back.
+    func firstRecord(for serviceID: UUID) -> Date? { records[serviceID]?.first?.timestamp }
+
     /// Uptime percentage for this service over the last `days` days.
     /// Returns nil if there are fewer than 2 data points in the window.
     func uptimePercent(for serviceID: UUID, days: Int) -> Double? {
@@ -54,6 +57,11 @@ final class UptimeStore {
     }
 
     // MARK: - Lifecycle
+
+    func clearAll() {
+        records = [:]
+        save()
+    }
 
     func remove(serviceID: UUID) {
         records.removeValue(forKey: serviceID)

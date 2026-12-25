@@ -1,82 +1,81 @@
 import SwiftUI
 
+/// The details of a service as a sheet (iPhone).
 struct ServiceDetailView: View {
     let serviceID: UUID
     @ObservedObject var vm: HomeViewModel
     @ObservedObject private var live = LiveDataStore.shared
-    @ObservedObject private var network = NetworkMonitor.shared
 
-    @Environment(\..openURL) private var openURL
-    @Environment(\..dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     @State private var editingService: Service?
-    @State private var reorderingMetrics = false
-    @State private var selectedMetric: ServiceMetric?
-    @State private var alertConfigMetric: ServiceMetric?
-
-    private var service: Service? { vm.services.first { $0.id == serviceID } }
-    private var metrics: [ServiceMetric] { live.metrics[serviceID] ?? [] }
-    private var effectiveStatus: ServiceStatus {
-        guard let service else { return .unknown }
-        return live.effectiveStatus(for: service)
-    }
-    private var history: [StatusSnapshot] {
-        StatusHistoryStore.shared.snapshots(for: serviceID)
-    }
 
     var body: some View {
         NavigationStack {
-            if let service {
-                List {
-                    statusSection(service: service)
-                    sparklineSection
-                    uptimeSection
-                    metricsSection
-                    historySection
-                }
-                .environment(\..editMode, .constant(reorderingMetrics ? .active : .inactive))
-                .refreshable { await vm.checkAndFetch(service) }
-                .listStyle(.insetGrouped)
-                .navigationTitle(service.name)
-                .navigationBarTitleDisplayMode(.large)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Edit") { editingService = service }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { dismiss() }
-                    }
-                    if let url = (live.liveData[serviceID]?.usingFailover == true ? service.atSecondAddress : service)?.url {
-                        ToolbarItem(placement: .principal) {
-                            Link(destination: url) {
-                                Text("Open in Browser")
-                                    .font(.subheadline)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 5)
-                                    .background(.tint.opacity(0.12), in: Capsule())
+            if let service = vm.services.first(where: { $0.id == serviceID }) {
+                ServiceDetailContent(service: service, vm: vm)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Edit") { editingService = service }
+                        }
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            if let url = live.addressInUse(of: service).url {
+                                Link(destination: url) { Label("Open in Browser", systemImage: "safari") }
                             }
+                            Button("Done") { dismiss() }
                         }
                     }
-                }
-                .sheet(item: $editingService) { svc in
-                    AddServiceView(existing: svc) { vm.updateService($0) }
-                }
-                .sheet(item: $selectedMetric) { metric in
-                    MetricDetailSheet(metric: metric, serviceName: vm.services.first { $0.id == serviceID }?.name ?? "", serviceID: serviceID)
-                }
-                .sheet(item: $alertConfigMetric) { metric in
-                    MetricAlertConfigSheet(metric: metric, serviceID: serviceID, vm: vm)
-                }
+                    .sheet(item: $editingService) { svc in
+                        AddServiceView(existing: svc) { vm.updateService($0) }
+                    }
             }
         }
     }
+}
 
-    private func alertBellColor(for rule: MetricAlertStore.Rule?) -> Color {
-        switch rule?.kind {
-        case .whenAlert:        return .orange
-        case .whenValueChanges: return .blue
-        case .threshold:        return .purple
-        case nil:               return .orange
+/// Status, values, response time, uptime and recent checks. The same on iPhone, iPad and Mac.
+struct ServiceDetailContent: View {
+    let service: Service
+    @ObservedObject var vm: HomeViewModel
+    @ObservedObject private var live = LiveDataStore.shared
+    @ObservedObject private var network = NetworkMonitor.shared
+
+    @State private var customizing = false
+    @State private var selectedMetric: ServiceMetric?
+    @State private var alertConfigMetric: ServiceMetric?
+
+    private var serviceID: UUID { service.id }
+    private var effectiveStatus: ServiceStatus { live.effectiveStatus(for: service) }
+    private var history: [StatusSnapshot] { StatusHistoryStore.shared.snapshots(for: serviceID) }
+    private var visibleMetrics: [ServiceMetric] { vm.visibleMetrics(for: serviceID) }
+    private var hiddenMetrics: [ServiceMetric] { vm.hiddenMetricItems(for: serviceID) }
+
+    var body: some View {
+        List {
+            statusSection(service: service)
+            metricsSection
+            responseTimeSection
+            uptimeSection
+            historySection
         }
+        .environment(\.editMode, .constant(customizing ? .active : .inactive))
+        .refreshable { await vm.checkAndFetch(service) }
+        .listStyle(.insetGrouped)
+        .navigationTitle(service.name)
+        .navigationBarTitleDisplayMode(.large)
+        .sheet(item: $selectedMetric) { metric in
+            MetricDetailSheet(metric: metric, serviceName: service.name, serviceID: serviceID, vm: vm)
+        }
+        .sheet(item: $alertConfigMetric) { metric in
+            MetricAlertConfigSheet(metric: metric, serviceID: serviceID, vm: vm)
+        }
+    }
+
+    private func smallLabel(_ text: String, _ icon: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).accessibilityHidden(true)
+            Text(text)
+        }
+        .font(.caption2)
     }
 
     private func statusSection(service: Service) -> some View {
@@ -96,15 +95,11 @@ struct ServiceDetailView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         if usingFailover {
-                            Label("Second address", systemImage: "arrow.triangle.2.circlepath")
-                                .font(.caption2)
+                            smallLabel("Second address", "arrow.triangle.2.circlepath")
                                 .foregroundStyle(.orange)
-                                .labelStyle(.titleAndIcon)
                         } else if NetworkMonitor.shared.isLocal(service) {
-                            Label("Local", systemImage: "wifi")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                                .labelStyle(.titleAndIcon)
+                            smallLabel("Local", "wifi")
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -113,9 +108,10 @@ struct ServiceDetailView: View {
                     VStack(alignment: .trailing) {
                         Text(String(format: "%.0f ms", latency))
                             .font(.title3.bold().monospacedDigit())
-                        Text("latency")
+                        Text("response time")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
                     }
                 }
             }
@@ -131,7 +127,8 @@ struct ServiceDetailView: View {
                     .foregroundStyle(.orange)
             }
 
-            if !service.serviceType.isCloudService, let code = live.liveData[serviceID]?.httpStatusCode ?? service.httpStatusCode {
+            // A plain web service has it among its values already.
+            if !service.serviceType.isCloudService, !visibleMetrics.contains(where: { $0.label == "HTTP Status" }), let code = live.liveData[serviceID]?.httpStatusCode ?? service.httpStatusCode {
                 LabeledContent("HTTP Status", value: "\(code)")
             }
             if let date = live.liveData[serviceID]?.lastChecked ?? service.lastChecked {
@@ -143,124 +140,163 @@ struct ServiceDetailView: View {
         }
     }
 
-    @ViewBuilder
-    private var sparklineSection: some View {
-        if let service, !service.serviceType.isCloudService, history.count >= 2 {
-            Section("Latency Trend") {
-                SparklineView(snapshots: history, height: 40)
-                    .padding(.vertical, 4)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var uptimeSection: some View {
-        if let service, !service.serviceType.isCloudService {
-            let u24 = UptimeStore.shared.uptimePercent(for: serviceID, days: 1)
-            let u7  = UptimeStore.shared.uptimePercent(for: serviceID, days: 7)
-            let u30 = UptimeStore.shared.uptimePercent(for: serviceID, days: 30)
-            if u24 != nil || u7 != nil || u30 != nil {
-                Section("Uptime") {
-                    if let v = u24 { uptimeRow(label: "24 hours", percent: v) }
-                    if let v = u7  { uptimeRow(label: "7 days",   percent: v) }
-                    if let v = u30 { uptimeRow(label: "30 days",  percent: v) }
-                }
-            }
-        }
-    }
-
-    private func uptimeRow(label: String, percent: Double) -> some View {
-        let color: Color = percent >= 99 ? .green : percent >= 95 ? .orange : .red
-        return LabeledContent(label) {
-            Text(String(format: "%.1f%%", percent)).foregroundStyle(color).monospacedDigit()
-        }
-    }
-
-    private var visibleMetrics: [ServiceMetric] { vm.visibleMetrics(for: serviceID) }
-    private var hiddenMetricItems: [ServiceMetric] { vm.hiddenMetricItems(for: serviceID) }
+    // MARK: - Live metrics
 
     @ViewBuilder
     private var metricsSection: some View {
-        if !metrics.isEmpty {
+        if !visibleMetrics.isEmpty || !hiddenMetrics.isEmpty {
             Section {
                 ForEach(visibleMetrics) { metric in
-                    HStack(spacing: 10) {
-                        if !reorderingMetrics {
-                            Button {
-                                vm.setMetricHidden(true, serviceID: serviceID, label: metric.label)
-                            } label: {
-                                Image(systemName: "eye.slash")
-                                    .foregroundStyle(.tertiary)
-                                    .font(.subheadline)
-                            }
-                            .buttonStyle(.smallTarget)
-
-                            let hasAlert = vm.hasMetricAlert(serviceID: serviceID, label: metric.label)
-                            let rule = vm.metricAlertRule(serviceID: serviceID, label: metric.label)
-                            Button {
-                                alertConfigMetric = metric
-                            } label: {
-                                Image(systemName: hasAlert ? "bell.fill" : "bell")
-                                    .foregroundStyle(hasAlert ? alertBellColor(for: rule) : Color.secondary.opacity(0.4))
-                                    .font(.subheadline)
-                            }
-                            .buttonStyle(.smallTarget)
+                    if customizing {
+                        HStack(spacing: 12) {
+                            visibilityButton(metric, hide: true)
+                            metricRow(metric)
                         }
-                        Image(systemName: metric.icon)
-                            .foregroundStyle(metric.color)
-                            .frame(width: 24)
-                        Text(metric.label)
-                            .foregroundStyle(metric.isAlert ? metric.color : .primary)
-                        Spacer()
-                        Text(metric.value)
-                            .font(.body.monospacedDigit())
-                            .foregroundStyle(metric.isAlert ? metric.color : .secondary)
+                    } else {
+                        Button { selectedMetric = metric } label: { metricRow(metric) }
+                            .buttonStyle(.wholeRow)
+                            .contextMenu {
+                                Button { alertConfigMetric = metric } label: { Label("Alert…", systemImage: "bell") }
+                                Button { setHidden(metric, true) } label: { Label("Hide", systemImage: "eye.slash") }
+                            }
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture { selectedMetric = metric }
                 }
                 .onMove { vm.moveMetrics(for: serviceID, from: $0, to: $1) }
             } header: {
                 HStack {
                     Text("Live Metrics")
                     Spacer()
-                    if !visibleMetrics.isEmpty {
-                        Button(reorderingMetrics ? "Done" : "Reorder") {
-                            withAnimation { reorderingMetrics.toggle() }
-                        }
-                        .font(.caption)
-                        .textCase(nil)
+                    Button(customizing ? "Done" : "Customize") {
+                        withAnimation { customizing.toggle() }
                     }
+                    .font(.subheadline)
+                    .textCase(nil)
+                    .buttonStyle(.smallTarget)
+                    .foregroundStyle(.tint)
+                }
+            } footer: {
+                if customizing {
+                    Text("Drag to change the order. The first ones are shown in the list of services.")
+                } else if !hiddenMetrics.isEmpty {
+                    Text("\(hiddenMetrics.count) hidden")
                 }
             }
         }
 
-        if !hiddenMetricItems.isEmpty {
-            Section {
-                ForEach(hiddenMetricItems) { metric in
-                    HStack {
-                        Image(systemName: metric.icon)
-                            .foregroundStyle(metric.color.opacity(0.4))
-                            .frame(width: 24)
-                        Text(metric.label)
-                            .foregroundStyle(.tertiary)
-                        Spacer()
-                        Button {
-                            vm.setMetricHidden(false, serviceID: serviceID, label: metric.label)
-                        } label: {
-                            Image(systemName: "eye")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.smallTarget)
+        if customizing, !hiddenMetrics.isEmpty {
+            Section("Hidden") {
+                ForEach(hiddenMetrics) { metric in
+                    HStack(spacing: 12) {
+                        visibilityButton(metric, hide: false)
+                        metricRow(metric).opacity(0.5)
                     }
                 }
-            } header: {
-                Text("Hidden Metrics")
-            } footer: {
-                Text("Tap the eye icon to show a metric again.")
             }
         }
     }
+
+    private func setHidden(_ metric: ServiceMetric, _ hidden: Bool) {
+        withAnimation { vm.setMetricHidden(hidden, serviceID: serviceID, label: metric.label) }
+    }
+
+    private func visibilityButton(_ metric: ServiceMetric, hide: Bool) -> some View {
+        Button { setHidden(metric, hide) } label: {
+            Image(systemName: hide ? "minus.circle.fill" : "plus.circle.fill")
+                .font(.title3)
+                .foregroundStyle(.white, hide ? .red : .green)
+        }
+        .buttonStyle(.smallTarget)
+        .accessibilityLabel(hide ? "Hide \(metric.label)" : "Show \(metric.label)")
+    }
+
+    private func metricRow(_ metric: ServiceMetric) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: metric.icon)
+                .foregroundStyle(metric.color)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            Text(metric.label)
+                .foregroundStyle(metric.isAlert ? metric.color : .primary)
+            if vm.hasMetricAlert(serviceID: serviceID, label: metric.label) {
+                Image(systemName: "bell.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Alert set")
+            }
+            Spacer(minLength: 8)
+            Text(metric.value)
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+                .foregroundStyle(metric.isAlert ? metric.color : .secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Response time
+
+    @ViewBuilder
+    private var responseTimeSection: some View {
+        let values = history.compactMap(\.latencyMs)
+        if !service.serviceType.isCloudService, values.count >= 2 {
+            Section("Response Time") {
+                VStack(spacing: 12) {
+                    SparklineView(values: values, height: 44)
+                    HStack {
+                        figure("Fastest", milliseconds(values.min() ?? 0))
+                        figure("Average", milliseconds(values.reduce(0, +) / Double(values.count)))
+                        figure("Slowest", milliseconds(values.max() ?? 0))
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    private func milliseconds(_ value: Double) -> String { String(format: "%.0f ms", value) }
+
+    private func figure(_ title: String, _ value: String, color: Color = .primary) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.headline.monospacedDigit()).foregroundStyle(color)
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Uptime
+
+    @ViewBuilder
+    private var uptimeSection: some View {
+        if !service.serviceType.isCloudService, let since = UptimeStore.shared.firstRecord(for: serviceID),
+           UptimeStore.shared.uptimePercent(for: serviceID, days: 30) != nil {
+            // A longer period only counts once there is more than the shorter one to show.
+            let age = Date().timeIntervalSince(since) / 86400
+            Section {
+                HStack {
+                    if let day = UptimeStore.shared.uptimePercent(for: serviceID, days: 1) {
+                        uptimeFigure("24 hours", day)
+                    }
+                    if age > 1, let week = UptimeStore.shared.uptimePercent(for: serviceID, days: 7) {
+                        uptimeFigure("7 days", week)
+                    }
+                    if age > 7, let month = UptimeStore.shared.uptimePercent(for: serviceID, days: 30) {
+                        uptimeFigure("30 days", month)
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Uptime")
+            } footer: {
+                Text("Share of checks that found it online, since \(since.formatted(date: .abbreviated, time: .shortened)). There are no checks while the app is not running.")
+            }
+        }
+    }
+
+    private func uptimeFigure(_ title: String, _ percent: Double) -> some View {
+        figure(title, String(format: "%.1f%%", percent), color: percent >= 99 ? .green : percent >= 95 ? .orange : .red)
+    }
+
+    // MARK: - Recent checks
 
     @ViewBuilder
     private var historySection: some View {

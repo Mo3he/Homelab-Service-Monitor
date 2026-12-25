@@ -16,7 +16,7 @@ struct OverallHealthView: View {
     @ObservedObject private var network = NetworkMonitor.shared
     private var total:    Int       { vm.services.count }
 
-    private var health: HealthSummary { live.health(of: vm.services, isRefreshing: vm.isRefreshing) }
+    private var health: HealthSummary { live.health(of: vm.services) }
     private var overallHealth: ServiceStatus { health.tone }
 
     var body: some View {
@@ -52,7 +52,9 @@ struct OverallHealthView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(health.title)
                             .font(.title2.bold())
-                        if let date = live.lastRefreshed {
+                        if vm.isRefreshing {
+                            ProgressView().controlSize(.small).accessibilityLabel("Refreshing")
+                        } else if let date = live.lastRefreshed {
                             HStack(spacing: 4) {
                                 Image(systemName: "arrow.clockwise")
                                     .font(.caption2)
@@ -127,6 +129,9 @@ struct OverallHealthView: View {
     private func statusSection(services: [Service], status: ServiceStatus) -> some View {
         Section {
             ForEach(services) { service in
+                NavigationLink {
+                    ServiceDetailContent(service: service, vm: vm)
+                } label: {
                 HStack(spacing: 12) {
                     Image(systemName: service.icon)
                         .foregroundStyle(status.color)
@@ -136,7 +141,11 @@ struct OverallHealthView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(service.name)
                             .font(.subheadline.weight(.medium))
-                        if let group = service.group, !group.isEmpty {
+                        if status == .offline || status == .degraded, let reason = live.reason(for: service) {
+                            Text(reason)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else if let group = service.group, !group.isEmpty {
                             Text(group)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -151,15 +160,15 @@ struct OverallHealthView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-
-                    Image(systemName: status.icon)
-                        .foregroundStyle(status.color)
-                        .font(.system(size: 14))
                 }
                 .padding(.vertical, 2)
+                }
             }
         } header: {
-            Label("\(services.count) \(status.label)", systemImage: status.icon)
+            HStack(spacing: 6) {
+                Image(systemName: status.icon).accessibilityHidden(true)
+                Text("\(services.count) \(status.label)")
+            }
                 .foregroundStyle(status.color)
                 .font(.caption.weight(.semibold))
         }

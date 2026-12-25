@@ -173,10 +173,10 @@ struct HomeView: View {
                         .foregroundStyle(.orange)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(network.isOnWiFi ? "Not Your Home Network" : "Off WiFi")
+                    Text(network.isOnWiFi ? "Not Your Home Network" : "Off Wi-Fi")
                         .font(.subheadline.bold())
                     Text(network.isOnWiFi
-                         ? "Local services couldn't be reached on this WiFi. They are paused to avoid timeouts."
+                         ? "Local services couldn't be reached on this Wi-Fi network. They are paused to avoid timeouts."
                          : "Local services are paused while you're away from your home network. Turned on a VPN? Check again.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -501,7 +501,7 @@ private struct OverallStatusContent: View {
     @ObservedObject var vm: HomeViewModel
     @ObservedObject private var live = LiveDataStore.shared
 
-    private var health: HealthSummary { live.health(of: vm.services, isRefreshing: vm.isRefreshing) }
+    private var health: HealthSummary { live.health(of: vm.services) }
     private var overallHealth: ServiceStatus { health.tone }
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -521,7 +521,9 @@ private struct OverallStatusContent: View {
 
     private func refreshed(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 2) {
-            if let date = live.lastRefreshed {
+            if vm.isRefreshing {
+                ProgressView().accessibilityLabel("Refreshing")
+            } else if let date = live.lastRefreshed {
                 Text("refreshed")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -669,6 +671,7 @@ private struct ReorderServicesSection: View {
             Image(systemName: service.icon)
                 .foregroundStyle(service.status.color)
                 .frame(width: 28)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(service.name).font(.body.weight(.semibold))
                 Text(service.friendlyDisplayURL).font(.caption).foregroundStyle(.secondary)
@@ -689,8 +692,10 @@ private struct ReorderServicesSection: View {
                 onCommit(result)
                 reorderMode = .none
             }
-            .font(.caption)
+            .font(.subheadline.bold())
             .textCase(nil)
+            .buttonStyle(.smallTarget)
+            .foregroundStyle(.tint)
         }
     }
 }
@@ -715,6 +720,7 @@ private struct ReorderGroupsSection: View {
                     Image(systemName: isOther ? "tray.fill" : "folder.fill")
                         .foregroundStyle(isOther ? Color.secondary : Color.accentColor)
                         .frame(width: 28)
+                        .accessibilityHidden(true)
                     Text(isOther ? "Other" : group)
                         .font(.body.weight(.semibold))
                         .foregroundStyle(isOther ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
@@ -731,8 +737,10 @@ private struct ReorderGroupsSection: View {
                     onCommit(buffer)
                     reorderMode = .none
                 }
-                .font(.caption)
+                .font(.subheadline.bold())
                 .textCase(nil)
+                .buttonStyle(.smallTarget)
+                .foregroundStyle(.tint)
             }
         }
     }

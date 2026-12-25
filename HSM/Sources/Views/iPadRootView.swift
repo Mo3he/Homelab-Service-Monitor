@@ -110,6 +110,7 @@ struct iPadRootView: View {
                     Button { showSettings = true } label: {
                         Image(systemName: "gearshape")
                     }
+                    .accessibilityLabel("Settings")
                     .keyboardShortcut(",", modifiers: .command)
                     if !logHasColumn {
                         Button { showLog = true } label: {
@@ -242,7 +243,7 @@ struct iPadRootView: View {
             HStack(spacing: 8) {
                 Image(systemName: network.isOnWiFi ? "wifi.exclamationmark" : "wifi.slash")
                     .foregroundStyle(.orange)
-                Text(network.isOnWiFi ? "Not your home network - local services paused." : "Off WiFi - local services paused.")
+                Text(network.isOnWiFi ? "Not your home network - local services paused." : "Off Wi-Fi - local services paused.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Check") {
@@ -287,7 +288,7 @@ private struct iPadOverallStatusRow: View {
     let onTap: () -> Void
     @ObservedObject private var live = LiveDataStore.shared
 
-    private var health: HealthSummary { live.health(of: vm.services, isRefreshing: vm.isRefreshing) }
+    private var health: HealthSummary { live.health(of: vm.services) }
     private var overallHealth: ServiceStatus { health.tone }
 
     var body: some View {

@@ -28,9 +28,12 @@ struct MetricAlertConfigSheet: View {
         switch selectedKind {
         case .whenAlert, .whenValueChanges: return true
         case .threshold:
-            return Double(aboveText) != nil || Double(belowText) != nil
+            return number(aboveText) != nil || number(belowText) != nil
         }
     }
+
+    /// In many countries the number pad has a comma.
+    private func number(_ text: String) -> Double? { Double(text.replacingOccurrences(of: ",", with: ".")) }
 
     private var hasExistingRule: Bool {
         vm.hasMetricAlert(serviceID: serviceID, label: metric.label)
@@ -129,8 +132,8 @@ struct MetricAlertConfigSheet: View {
     private func save() {
         var rule = MetricAlertStore.Rule(kind: selectedKind)
         if selectedKind == .threshold {
-            rule.thresholdAbove = Double(aboveText)
-            rule.thresholdBelow = Double(belowText)
+            rule.thresholdAbove = number(aboveText)
+            rule.thresholdBelow = number(belowText)
         }
         vm.setMetricAlertRule(rule, serviceID: serviceID, label: metric.label)
         dismiss()
@@ -138,5 +141,6 @@ struct MetricAlertConfigSheet: View {
 }
 
 func formatThresholdValue(_ v: Double) -> String {
-    v.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(v)) : String(format: "%.2f", v)
+    // With a point, like the values the servers send.
+    v.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "en_US_POSIX")))
 }

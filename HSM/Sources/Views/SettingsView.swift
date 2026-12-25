@@ -10,7 +10,6 @@ struct SettingsView: View {
     @AppStorage("globalRecoveryNotificationsEnabled") private var recoveryNotificationsEnabled: Bool = true
     @AppStorage("appearanceMode") private var appearanceMode: String = "system"
     @AppStorage("requireBiometrics") private var requireBiometrics: Bool = false
-    @AppStorage("historyRetentionDays") private var historyRetentionDays: Int = 0
     @AppStorage("requestTimeoutSeconds") private var requestTimeout: Double = 5
     @AppStorage("retryCountBeforeOffline") private var retryCount: Int = 3
     @AppStorage("icloudSyncEnabled") private var icloudSyncEnabled: Bool = true
@@ -48,13 +47,6 @@ struct SettingsView: View {
         ("2 hours",    7200),
         ("4 hours",    14400),
         ("Disabled",   0),
-    ]
-
-    private let retentionOptions: [(label: String, days: Int)] = [
-        ("7 days",  7),
-        ("30 days", 30),
-        ("90 days", 90),
-        ("Forever", 0),
     ]
 
     private var feedbackURL: URL {
@@ -112,7 +104,7 @@ struct SettingsView: View {
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(Color(.tertiaryLabel))
                         }
                     }
                 }
@@ -134,57 +126,26 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("Interval", selection: $interval) {
+                    Picker("While the app is open", selection: $interval) {
                         ForEach(intervalOptions, id: \.seconds) { opt in
                             Text(opt.label).tag(opt.seconds)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                } header: {
-                    Text("Auto-Refresh")
-                } footer: {
-                    Text("Services are checked concurrently on this schedule. Pull down on the home screen to refresh all immediately.")
-                }
-
-                Section {
-                    Picker("Interval", selection: $bgInterval) {
+                    Picker("In the background", selection: $bgInterval) {
                         ForEach(bgIntervalOptions, id: \.seconds) { opt in
                             Text(opt.label).tag(opt.seconds)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                } header: {
-                    Text("Background Refresh")
-                } footer: {
-                    Text("How often HSM refreshes your services while in the background. iOS may delay or skip refreshes to preserve battery.")
-                }
-
-
-
-                Section {
-                    Picker("Timeout", selection: $requestTimeout) {
-                        Text("3 seconds").tag(3.0)
-                        Text("5 seconds").tag(5.0)
-                        Text("10 seconds").tag(10.0)
-                        Text("15 seconds").tag(15.0)
-                        Text("30 seconds").tag(30.0)
+                    Picker("Wait for an answer", selection: $requestTimeout) {
+                        ForEach([3.0, 5, 10, 15, 30], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    Stepper(value: $retryCount, in: 1...10) {
+                        LabeledContent("Failed checks before offline", value: "\(retryCount)")
+                    }
                 } header: {
-                    Text("Request Timeout")
+                    Text("Checks")
                 } footer: {
-                    Text("How long to wait for each service to respond before marking it as offline.")
-                }
-
-                Section {
-                    Stepper("\(retryCount)", value: $retryCount, in: 1...10)
-                } header: {
-                    Text("Retries Before Offline")
-                } footer: {
-                    Text("Number of consecutive refresh cycles that must fail before a service is marked offline. Each retry happens on the next scheduled refresh, not back-to-back.")
+                    Text("iOS decides when an app may work in the background, so those checks can come later. With more failed checks before offline, a short hiccup sends no alert.")
                 }
 
                 Section("Security") {
@@ -220,13 +181,6 @@ struct SettingsView: View {
                         Label("Import Services", systemImage: "square.and.arrow.down")
                     }
 
-                    Picker("Keep history for", selection: $historyRetentionDays) {
-                        ForEach(retentionOptions, id: \.days) { opt in
-                            Text(opt.label).tag(opt.days)
-                        }
-                    }
-                    .pickerStyle(.menu)
-
                     Button(role: .destructive) {
                         showClearHistoryConfirm = true
                     } label: {
@@ -239,11 +193,13 @@ struct SettingsView: View {
                     ) {
                         Button("Clear History", role: .destructive) {
                             StatusHistoryStore.shared.clearAll()
+                            UptimeStore.shared.clearAll()
+                            MetricHistoryStore.shared.clearAll()
                             vm.clearEvents()
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text("This removes all sparkline history and the status event log. This cannot be undone.")
+                        Text("The response times, uptime, earlier values and the log of all services are removed. This cannot be undone.")
                     }
                 } header: {
                     Text("Data")
@@ -340,7 +296,7 @@ struct SettingsView: View {
                 if net.likelyVPN {
                     Label("VPN", systemImage: "lock.shield")
                 } else if net.isOnWiFi {
-                    Label("WiFi", systemImage: "wifi")
+                    Label("Wi-Fi", systemImage: "wifi")
                 } else if net.isConnected {
                     Label("Cellular", systemImage: "antenna.radiowaves.left.and.right")
                 } else {

@@ -39,7 +39,7 @@ enum DemoNavigator {
         case .metricDetail:
             if let glances = ServiceStore.shared.services.first(where: { $0.serviceType == .glances }),
                let cpu = LiveDataStore.shared.metrics[glances.id]?.first(where: { $0.label == "CPU" }) {
-                MetricDetailSheet(metric: cpu, serviceName: glances.name, serviceID: glances.id)
+                MetricDetailSheet(metric: cpu, serviceName: glances.name, serviceID: glances.id, vm: vm)
             } else { Text("missing metric") }
         case .metricAlertConfig:
             if let ha = ServiceStore.shared.services.first(where: { $0.serviceType == .homeAssistant }),

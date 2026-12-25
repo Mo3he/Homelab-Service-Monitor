@@ -1,32 +1,34 @@
 import SwiftUI
 
-/// A compact sparkline chart showing recent latency history for a service.
+/// A small graph of recent values, oldest first.
 struct SparklineView: View {
-    let snapshots: [StatusSnapshot]
+    let values: [Double]
     var height: CGFloat = 30
     var lineColor: Color = .accentColor
 
     var body: some View {
-        if snapshots.count < 2 {
-            EmptyView()
-        } else {
-            let values = snapshots.compactMap(\.latencyMs)
-            if values.count >= 2 {
-                GeometryReader { geo in
-                    sparklinePath(values: values, in: geo.size)
-                        .stroke(lineColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        if values.count >= 2 {
+            GeometryReader { geo in
+                let line = sparklinePath(values: values, in: geo.size)
+                Path { area in
+                    area.addPath(line)
+                    area.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height))
+                    area.addLine(to: CGPoint(x: 0, y: geo.size.height))
+                    area.closeSubpath()
                 }
-                .frame(height: height)
-                .accessibilityLabel(accessibilityDescription(values: values))
-                .accessibilityHint("Latency trend chart")
+                .fill(LinearGradient(colors: [lineColor.opacity(0.25), .clear], startPoint: .top, endPoint: .bottom))
+                line.stroke(lineColor, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
+            .frame(height: height)
+            .accessibilityElement()
+            .accessibilityLabel(accessibilityDescription)
         }
     }
 
-    private func accessibilityDescription(values: [Double]) -> String {
-        guard let first = values.first, let last = values.last else { return "Latency trend" }
+    private var accessibilityDescription: String {
+        guard let first = values.first, let last = values.last else { return "Trend" }
         let trend = last > first * 1.2 ? "increasing" : last < first * 0.8 ? "decreasing" : "stable"
-        return String(format: "Latency trend, %@. Latest: %.0f ms", trend, last)
+        return "Trend, \(trend). Latest: \(last.formatted(.number.precision(.fractionLength(0...1))))"
     }
 
     private func sparklinePath(values: [Double], in size: CGSize) -> Path {

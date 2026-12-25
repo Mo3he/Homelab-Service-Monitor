@@ -39,8 +39,9 @@ final class LiveDataStore: ObservableObject {
         checkingIDs.contains(service.id) ? .checking : restingStatus(for: service)
     }
 
-    func health(of services: [Service], isRefreshing: Bool) -> HealthSummary {
-        HealthSummary(services.map(restingStatus), isChecking: isRefreshing || !firstCheckDone)
+    /// The last known status stays while a refresh runs. Only the very first check has none to show.
+    func health(of services: [Service]) -> HealthSummary {
+        HealthSummary(services.map(restingStatus), isChecking: !firstCheckDone && !DemoMode.isEnabled)
     }
 
     /// The status to show when no check of this service is running.
@@ -53,6 +54,11 @@ final class LiveDataStore: ObservableObject {
         let status = liveData[service.id]?.status ?? service.status
         // It answers, but its data cannot be read: not healthy, and not worth a message either.
         return status == .online && signInProblems.contains(service.id) ? .degraded : status
+    }
+
+    /// The service at the address that answered last: the second one while that is in use.
+    func addressInUse(of service: Service) -> Service {
+        (liveData[service.id]?.usingFailover == true ? service.atSecondAddress : nil) ?? service
     }
 
     /// Why a service is not fine, in words, or nil.

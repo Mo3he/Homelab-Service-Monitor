@@ -241,7 +241,7 @@ final class HomeViewModel: ObservableObject {
         live.effectiveStatus(for: service)
     }
 
-    var health: HealthSummary { live.health(of: services, isRefreshing: isRefreshing) }
+    var health: HealthSummary { live.health(of: services) }
 
     // MARK: - Refresh
 

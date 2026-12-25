@@ -66,6 +66,11 @@ final class MetricHistoryStore {
 
     // MARK: - Cleanup
 
+    func clearAll() {
+        history = [:]
+        save()
+    }
+
     func remove(serviceID: UUID) {
         let prefix = serviceID.uuidString
         history = history.filter { !$0.key.hasPrefix(prefix) }

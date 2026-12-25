@@ -14,15 +14,20 @@ struct EventLogView: View {
                     emptyState
                 } else {
                     List {
-                        ForEach(vm.events) { event in
-                            EventLogRow(event: event, isExpanded: expandedEventID == event.id)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    guard event.hasDetail else { return }
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        expandedEventID = expandedEventID == event.id ? nil : event.id
-                                    }
+                        let durations = durations
+                        ForEach(days, id: \.day) { day, events in
+                            Section(title(of: day)) {
+                                ForEach(events) { event in
+                                    EventLogRow(event: event, lasted: durations[event.id], isExpanded: expandedEventID == event.id)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            guard event.hasDetail else { return }
+                                            withAnimation(.easeInOut(duration: 0.2)) {
+                                                expandedEventID = expandedEventID == event.id ? nil : event.id
+                                            }
+                                        }
                                 }
+                            }
                         }
                     }
                     .listStyle(.insetGrouped)
@@ -51,6 +56,32 @@ struct EventLogView: View {
         }
     }
 
+    /// The events per day, newest first.
+    private var days: [(day: Date, events: [StatusEvent])] {
+        Dictionary(grouping: vm.events) { Calendar.current.startOfDay(for: $0.timestamp) }
+            .map { (day: $0.key, events: $0.value) }
+            .sorted { $0.day > $1.day }
+    }
+
+    private func title(of day: Date) -> String {
+        if Calendar.current.isDateInToday(day) { return "Today" }
+        if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).day().month())
+    }
+
+    /// How long the service had the status that ended with an event.
+    private var durations: [UUID: TimeInterval] {
+        var result: [UUID: TimeInterval] = [:]
+        var last: [UUID: StatusEvent] = [:]
+        for event in vm.events.reversed() {   // oldest first
+            if let before = last[event.serviceID], before.newStatus == event.oldStatus, event.oldStatus != .online {
+                result[event.id] = event.timestamp.timeIntervalSince(before.timestamp)
+            }
+            last[event.serviceID] = event
+        }
+        return result
+    }
+
     private var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: "clock.arrow.circlepath")
@@ -68,6 +99,8 @@ struct EventLogView: View {
 
 private struct EventLogRow: View {
     let event: StatusEvent
+    /// How long it was offline or degraded before this.
+    let lasted: TimeInterval?
     let isExpanded: Bool
 
     var body: some View {
@@ -88,6 +121,10 @@ private struct EventLogRow: View {
                             .foregroundStyle(.tertiary)
                         Text(event.newStatus.label)
                             .foregroundStyle(event.newStatus.color)
+                        if let lasted {
+                            Text("after \(Duration.seconds(lasted).formatted(.units(allowed: [.days, .hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)))")
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .font(.caption)
                 }
@@ -95,9 +132,9 @@ private struct EventLogRow: View {
                 Spacer()
 
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(event.timestamp, style: .relative)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                    Text(event.timestamp, style: .time)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
                     if event.hasDetail {
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                             .font(.caption2)

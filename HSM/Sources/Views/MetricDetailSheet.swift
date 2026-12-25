@@ -4,6 +4,8 @@ struct MetricDetailSheet: View {
     let metric: ServiceMetric
     let serviceName: String
     let serviceID: UUID
+    @ObservedObject var vm: HomeViewModel
+    @State private var configuringAlert = false
     @Environment(\.dismiss) private var dismiss
 
     private var history: [MetricSnapshot] {
@@ -48,6 +50,26 @@ struct MetricDetailSheet: View {
         Scanner(string: s).scanDouble()
     }
 
+    /// Only when every reading is a plain number: "4.8 GB" and "900 MB" cannot share a scale.
+    private var graphValues: [Double] {
+        let units = Set(history.map { $0.value.drop { $0.isNumber || ".,- ".contains($0) } })
+        let values = history.compactMap { numericPrefix($0.value) }
+        return units.count == 1 && values.count == history.count ? values : []
+    }
+
+    private var hasAlert: Bool { vm.hasMetricAlert(serviceID: serviceID, label: metric.label) }
+
+    private var alertText: String {
+        guard let rule = vm.metricAlertRule(serviceID: serviceID, label: metric.label), hasAlert else { return "Off" }
+        switch rule.kind {
+        case .whenAlert:        return "When flagged"
+        case .whenValueChanges: return "When it changes"
+        case .threshold:
+            return [rule.thresholdAbove.map { "Above \(formatThresholdValue($0))" },
+                    rule.thresholdBelow.map { "Below \(formatThresholdValue($0))" }].compactMap { $0 }.joined(separator: ", ")
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -70,7 +92,10 @@ struct MetricDetailSheet: View {
                                 .foregroundStyle(metric.isAlert ? metric.color : .primary)
                             if history.count >= 3 {
                                 let t = trendDirection
-                                Label(t.label, systemImage: t.systemImage)
+                                HStack(spacing: 4) {
+                                    Image(systemName: t.systemImage).accessibilityHidden(true)
+                                    Text(t.label)
+                                }
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -78,6 +103,24 @@ struct MetricDetailSheet: View {
                         Spacer()
                     }
                     .padding(.vertical, 4)
+                }
+
+                Section {
+                    Button { configuringAlert = true } label: {
+                        HStack {
+                            Label("Alert", systemImage: hasAlert ? "bell.fill" : "bell")
+                            Spacer()
+                            Text(alertText).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
+                        }
+                    }
+                    .buttonStyle(.wholeRow)
+                }
+
+                if graphValues.count >= 3, Set(graphValues).count > 1 {
+                    Section("Trend") {
+                        SparklineView(values: graphValues, height: 60).padding(.vertical, 4)
+                    }
                 }
 
                 // Recent readings
@@ -92,7 +135,7 @@ struct MetricDetailSheet: View {
                                 Text(snap.value)
                                     .font(.subheadline.monospacedDigit())
                                 Spacer()
-                                Text(snap.timestamp, style: .relative) + Text(" ago")
+                                Text(snap.timestamp, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -150,6 +193,9 @@ struct MetricDetailSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $configuringAlert) {
+                MetricAlertConfigSheet(metric: metric, serviceID: serviceID, vm: vm)
             }
         }
     }

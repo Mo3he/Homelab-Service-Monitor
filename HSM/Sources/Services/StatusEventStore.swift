@@ -90,7 +90,7 @@ func offlineHint(for error: Error, service: Service) -> String? {
             return "Certificate not trusted. iOS does not accept a self-signed one for a full name. Use the IP address, or a trusted certificate."
         }
         return target.allowSelfSignedCert ? nil
-            : "Certificate not trusted. Enable \"Allow Self-Signed Certificate\" in Edit."
+            : "Certificate not trusted. Enable \"Allow self-signed certificate\" in Edit."
     case .appTransportSecurityRequiresSecureConnection:
         return "The system blocks plain HTTP to this address. Use HTTPS or the local IP address in Edit."
     default:
