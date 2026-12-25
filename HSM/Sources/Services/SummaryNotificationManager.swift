@@ -25,8 +25,19 @@ final class SummaryNotificationManager {
 
     // MARK: - Scheduling
 
+    private var lastPlanned: Date?
+
+    /// Call after a check, so that the next summary has the latest values. Not more often than
+    /// every 10 minutes.
+    func valuesChanged() async {
+        if DemoMode.isEnabled { return }
+        if let lastPlanned, Date().timeIntervalSince(lastPlanned) < 600 { return }
+        await rescheduleAll()
+    }
+
     /// Cancel and re-create all UNNotificationRequests from current schedules.
     func rescheduleAll() async {
+        lastPlanned = Date()
         let center = UNUserNotificationCenter.current()
 
         // Remove all existing summary notifications
@@ -47,14 +58,14 @@ final class SummaryNotificationManager {
 
         for schedule in enabled {
             let content = buildContent(for: schedule, services: services, liveMetrics: liveMetrics)
-            let trigger = buildTrigger(for: schedule.scheduleType)
-
-            let request = UNNotificationRequest(
-                identifier: "summary-\(schedule.id.uuidString)",
-                content: content,
-                trigger: trigger
-            )
-            try? await center.add(request)
+            for (number, time) in times(for: schedule.scheduleType).enumerated() {
+                let request = UNNotificationRequest(
+                    identifier: "summary-\(schedule.id.uuidString)-\(number)",
+                    content: content,
+                    trigger: UNCalendarNotificationTrigger(dateMatching: time, repeats: true)
+                )
+                try? await center.add(request)
+            }
         }
     }
 
@@ -92,9 +103,22 @@ final class SummaryNotificationManager {
         }
 
         var bodyLines: [String] = []
+        var problems: [String] = []   // first, because a banner shows only the first lines
         var totalAlerts = 0
+        var oldestCheck: Date?
+        let live = LiveDataStore.shared
 
         for service in matchedServices {
+            // Its values are from before: say what is wrong instead.
+            let problem = live.restingStatus(for: service) == .offline ? "offline"
+                        : live.metricsError[service.id] != nil ? "no current values" : nil
+            if let problem {
+                problems.append("\(service.name): \(problem)")
+                continue
+            }
+            if let checked = live.liveData[service.id]?.lastChecked {
+                oldestCheck = min(oldestCheck ?? checked, checked)
+            }
             let allMetrics = liveMetrics[service.id] ?? []
             totalAlerts += allMetrics.filter(\.isAlert).count
 
@@ -106,11 +130,8 @@ final class SummaryNotificationManager {
             }
 
             if metricsToShow.isEmpty {
-                if matchedServices.count > 1 {
-                    bodyLines.append("\(service.name): no data")
-                } else {
-                    bodyLines.append("Tap to refresh.")
-                }
+                // A plain web address has no values, only a status.
+                bodyLines.append("\(service.name): " + (live.restingStatus(for: service) == .online ? "online" : "no data"))
             } else {
                 let metricStr = metricsToShow.map { "\($0.label): \($0.value)" }.joined(separator: ", ")
                 if matchedServices.count > 1 {
@@ -121,33 +142,33 @@ final class SummaryNotificationManager {
             }
         }
 
-        content.body = bodyLines.joined(separator: "\n")
+        // iOS shows this text later, and the app cannot check at that moment.
+        if let oldestCheck {
+            bodyLines.append("Checked " + oldestCheck.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+        }
+        content.body = (problems + bodyLines).joined(separator: "\n")
         content.sound = .default
 
         if totalAlerts > 0 {
             content.badge = totalAlerts as NSNumber
             content.interruptionLevel = .timeSensitive
         } else {
-            content.interruptionLevel = .passive
+            content.interruptionLevel = .active   // asked for by the user: show it
         }
 
         return content
     }
 
-    // MARK: - Trigger building
+    // MARK: - Times
 
-    private func buildTrigger(for type: MetricSummarySchedule.ScheduleType) -> UNNotificationTrigger {
+    private func times(for type: MetricSummarySchedule.ScheduleType) -> [DateComponents] {
         switch type {
         case .daily(let hour, let minute):
-            var components = DateComponents()
-            components.hour = hour
-            components.minute = minute
-            return UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
+            return [DateComponents(hour: hour, minute: minute)]
+        case .interval(1):
+            return [DateComponents(minute: 0)]
         case .interval(let hours):
-            return UNTimeIntervalNotificationTrigger(
-                timeInterval: TimeInterval(hours * 3600),
-                repeats: true
-            )
+            return MetricSummarySchedule.ScheduleType.hoursOfDay(every: hours).map { DateComponents(hour: $0, minute: 0) }
         }
     }
 }

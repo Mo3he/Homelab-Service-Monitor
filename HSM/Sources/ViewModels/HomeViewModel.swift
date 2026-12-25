@@ -592,6 +592,7 @@ final class HomeViewModel: ObservableObject {
         for (id, outcome) in outcomes where outcome.wasCancelled { lastTried[id] = nil }
         live.lastRefreshed = Date()
         LiveDataStore.noteCheckForWidgets()
+        await SummaryNotificationManager.shared.valuesChanged()
     }
 
     /// The checks of the open app change only the live data. When the app is left, the last results

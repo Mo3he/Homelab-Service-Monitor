@@ -133,4 +133,15 @@ final class NewPartsTests: XCTestCase {
         XCTAssertFalse(rule.mayAsk(version: "1.2", services: 3, allFine: true))
         XCTAssertTrue(rule.mayAsk(version: "1.3", services: 3, allFine: true))
     }
+
+    // MARK: Summaries
+
+    func testSummaryTimesAreFixed() {
+        typealias T = MetricSummarySchedule.ScheduleType
+        XCTAssertEqual(T.hoursOfDay(every: 6), [2, 8, 14, 20])
+        XCTAssertEqual(T.hoursOfDay(every: 24), [8])
+        XCTAssertEqual(T.hoursOfDay(every: 5), [4, 8, 13, 18, 23])
+        XCTAssertEqual(T.hoursOfDay(every: 1).count, 24)
+        XCTAssertEqual(T.hoursOfDay(every: 0).count, 24)
+    }
 }

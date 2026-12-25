@@ -22,6 +22,7 @@ enum BackgroundRefreshCoordinator {
         StatusHistoryStore.shared.flush()
         MetricHistoryStore.shared.flush()
         WidgetCenter.shared.reloadAllTimelines()
+        await SummaryNotificationManager.shared.valuesChanged()
         AppLogger.refresh.debug("Background refresh complete: \(services.count) service(s)")
     }
 }

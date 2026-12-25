@@ -27,7 +27,7 @@ struct NotificationSchedulesView: View {
                 }
 
                 Section {
-                    Text("Summary notifications show live metrics at a scheduled time. Each summary can cover multiple services and works even when the app is closed.")
+                    Text("A summary shows the values of the last check, and when that was. While the app is closed, iOS decides when it may check, so the values can be some hours old.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -91,7 +91,7 @@ struct NotificationSchedulesView: View {
                 }
             }
             Spacer()
-            Toggle("", isOn: Binding(
+            Toggle(schedule.name, isOn: Binding(
                 get: { schedule.isEnabled },
                 set: { newVal in
                     if let idx = schedules.firstIndex(where: { $0.id == schedule.id }) {
@@ -147,6 +147,14 @@ struct MetricSummaryEditView: View {
         return names.joined(separator: " + ")
     }
 
+    private var intervalTimes: String {
+        if intervalHours == 1 { return "Every full hour, also at night." }
+        return "At " + MetricSummarySchedule.ScheduleType.hoursOfDay(every: intervalHours).map {
+            (Calendar.current.date(bySettingHour: $0, minute: 0, second: 0, of: Date()) ?? Date())
+                .formatted(date: .omitted, time: .shortened)
+        }.formatted(.list(type: .and)) + "."
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -195,7 +203,7 @@ struct MetricSummaryEditView: View {
                 }
 
                 // Schedule type
-                Section("Schedule") {
+                Section {
                     Picker("Type", selection: $scheduleType) {
                         ForEach(ScheduleTypeOption.allCases, id: \.self) { opt in
                             Text(opt.rawValue).tag(opt)
@@ -209,6 +217,10 @@ struct MetricSummaryEditView: View {
                         Stepper("Every \(intervalHours) hour\(intervalHours == 1 ? "" : "s")",
                                 value: $intervalHours, in: 1...24)
                     }
+                } header: {
+                    Text("Schedule")
+                } footer: {
+                    if scheduleType == .interval { Text(intervalTimes) }
                 }
 
                 // Metric filter (optional)

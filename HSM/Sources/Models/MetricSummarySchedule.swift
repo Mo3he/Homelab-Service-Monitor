@@ -18,6 +18,12 @@ struct MetricSummarySchedule: Codable, Identifiable, Equatable {
         case daily(hour: Int, minute: Int)
         case interval(hours: Int)
 
+        /// The hours of the day for "every N hours", counted from 8:00. Fixed times, because a
+        /// countdown would start again each time the app is opened, and might never end.
+        static func hoursOfDay(every hours: Int) -> [Int] {
+            stride(from: 0, to: 24, by: max(1, min(hours, 24))).map { (8 + $0) % 24 }.sorted()
+        }
+
         var displayName: String {
             switch self {
             case .daily(let h, let m):
