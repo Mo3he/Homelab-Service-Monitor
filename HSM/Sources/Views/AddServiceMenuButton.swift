@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Shared model for triggering AddServiceView from the add menu.
-struct AddServiceItem: Identifiable {
+struct AddServiceItem: Identifiable, Hashable {
     let id = UUID()
     let serviceType: ServiceType?
     /// Pre-filled host when the item comes from a network scan. Empty string when not applicable.

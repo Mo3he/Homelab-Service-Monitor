@@ -19,7 +19,10 @@ struct AddServiceView: View {
     @State private var customIcon: String
     @State private var showIconPicker = false
     @State private var showValidationError = false
-    @State private var isSanitizing = false
+    /// Set when the form is a page inside the "Add Service" sheet, which has its own back button.
+    private let closeSheet: (() -> Void)?
+    private enum AddressField { case name, group, first, second, port, secondPort, path, slow }
+    @FocusState private var addressField: AddressField?
     @State private var checkInterval: Double
     @State private var notificationsEnabled: Bool
     @State private var allowSelfSignedCert: Bool
@@ -53,9 +56,11 @@ struct AddServiceView: View {
 
     init(existing: Service? = nil, serviceType: ServiceType? = nil,
          prefilledHost: String = "", prefilledPort: Int = 0,
+         closeSheet: (() -> Void)? = nil,
          onSave: @escaping (Service) -> Void) {
         self.existing    = existing
         self.presetType  = existing == nil ? serviceType : nil
+        self.closeSheet  = closeSheet
         self.onSave      = onSave
         let preset       = existing == nil ? serviceType : nil
         _name            = State(initialValue: existing?.name ?? preset?.displayName ?? "")
@@ -95,32 +100,44 @@ struct AddServiceView: View {
     private var isCloudService: Bool { effectiveType.isCloudService }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if isCloudService {
-                    cloudServiceForm
-                } else {
-                    selfHostedForm
-                }
+        if closeSheet == nil {
+            NavigationStack { form }
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
+        Form {
+            if isCloudService {
+                cloudServiceForm
+            } else {
+                selfHostedForm
             }
-            .navigationTitle(isEditing ? "Edit \(effectiveType.displayName)" : "Add \(presetType?.displayName ?? "Service")")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+        }
+        .onChange(of: addressField) { old, _ in
+            if old == .first { splitHost() }
+            if old == .second { splitSecondHost() }
+        }
+        .navigationTitle(isEditing ? "Edit \(effectiveType == .generic ? "Service" : effectiveType.displayName)" : "Add \(presetType?.displayName ?? "Service")")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if closeSheet == nil {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isEditing ? "Save" : "Add") { submit() }
-                        .disabled(!isValid)
-                }
             }
-            .alert("Invalid Input", isPresented: $showValidationError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(isCloudService
-                     ? "Please enter a name."
-                     : "Please enter a valid host and port number.")
+            ToolbarItem(placement: .confirmationAction) {
+                Button(isEditing ? "Save" : "Add") { submit() }
+                    .disabled(!isValid)
             }
+        }
+        .alert("Invalid Input", isPresented: $showValidationError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(isCloudService
+                 ? "Please enter a name."
+                 : "Please enter a valid host and port number.")
         }
     }
 
@@ -196,9 +213,14 @@ struct AddServiceView: View {
 
     @ViewBuilder
     private var selfHostedForm: some View {
-        Section("Service Details") {
-            TextField("Name (e.g. Glances)", text: $name)
-                .textInputAutocapitalization(.words)
+        Section {
+            LabeledContent("Name") {
+                TextField("Name", text: $name)
+                    .textInputAutocapitalization(.words)
+                    .multilineTextAlignment(.trailing)
+                    .focused($addressField, equals: .name)
+            }
+            .modifier(TapToEdit { addressField = .name })
             iconPickerRow
 
             Picker("Scheme", selection: $scheme) {
@@ -211,22 +233,34 @@ struct AddServiceView: View {
                 if port.isEmpty && new.defaultPort > 0 { port = String(new.defaultPort) }
             }
 
-            TextField("Host or IP address", text: $host)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .onChange(of: host) { _, newValue in
-                    guard !isSanitizing else { return }
-                    isSanitizing = true
-                    sanitizeHost(newValue)
-                    isSanitizing = false
-                }
+            LabeledContent("Host") {
+                TextField("Name or IP address", text: $host)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .onChange(of: host) { old, new in
+                        if HostParts.isPaste(from: old, to: new) { splitHost() }
+                    }
+                    .multilineTextAlignment(.trailing)
+                    .focused($addressField, equals: .first)
+            }
+            .modifier(TapToEdit { addressField = .first })
 
-            TextField("Port", text: $port)
-                .keyboardType(.numberPad)
+            LabeledContent("Port") {
+                TextField("Port", text: $port)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .focused($addressField, equals: .port)
+            }
+            .modifier(TapToEdit { addressField = .port })
 
-            TextField("Group (optional)", text: $group)
-                .textInputAutocapitalization(.words)
+            LabeledContent("Group") {
+                TextField("Optional", text: $group)
+                    .textInputAutocapitalization(.words)
+                    .multilineTextAlignment(.trailing)
+                    .focused($addressField, equals: .group)
+            }
+            .modifier(TapToEdit { addressField = .group })
 
             Picker("Refresh interval", selection: $checkInterval) {
                 ForEach(Self.intervalOptions, id: \.value) { opt in
@@ -236,6 +270,10 @@ struct AddServiceView: View {
             .pickerStyle(.menu)
 
             Toggle("Notifications", isOn: $notificationsEnabled)
+        } header: {
+            Text("Service Details")
+        } footer: {
+            plainHTTPNote(scheme: scheme, host: host)
         }
 
         authSection
@@ -250,20 +288,30 @@ struct AddServiceView: View {
             // TCP-only services don't have an HTTP path concept; only show the field
             // when the scheme is HTTP/HTTPS.
             if scheme.isHTTP {
-                TextField("/health", text: $customPingPath)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
+                LabeledContent("Path") {
+                    TextField("Automatic", text: $customPingPath)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .multilineTextAlignment(.trailing)
+                        .focused($addressField, equals: .path)
+                }
+                .modifier(TapToEdit { addressField = .path })
             }
-            TextField("Degraded above (ms, optional)", text: $latencyDegradedMs)
-                .keyboardType(.numberPad)
+            LabeledContent("Slow above (ms)") {
+                TextField("Off", text: $latencyDegradedMs)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .focused($addressField, equals: .slow)
+            }
+            .modifier(TapToEdit { addressField = .slow })
         } header: {
             Text("Advanced")
         } footer: {
             if scheme.isHTTP {
-                Text("Custom ping path (e.g. \"/health\") overrides the integration default. Latency threshold marks the service as degraded when responses exceed this value.")
+                Text("Path: the page that is checked, for example /health. Slow above: slower answers show the service as degraded.")
             } else {
-                Text("Latency threshold marks the service as degraded when responses exceed this value.")
+                Text("Slower answers show the service as degraded.")
             }
         }
 
@@ -272,15 +320,19 @@ struct AddServiceView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
-                .onChange(of: failoverHost) { _, newValue in
-                    let parts = HostParts(newValue)
-                    if let s = parts.scheme, s.isHTTP == scheme.isHTTP { failoverScheme = s }
-                    if let p = parts.port, failoverPort.isEmpty { failoverPort = String(p) }
-                    if parts.host != newValue { failoverHost = parts.host }
+                .focused($addressField, equals: .second)
+                .onChange(of: failoverHost) { old, new in
+                    if HostParts.isPaste(from: old, to: new) { splitSecondHost() }
                 }
+                .modifier(TapToEdit { addressField = .second })
             if hasSecondAddress {
-                TextField(port.isEmpty ? "Port" : "Port (\(port) if empty)", text: $failoverPort)
-                    .keyboardType(.numberPad)
+                LabeledContent("Port") {
+                    TextField(port.isEmpty ? "Port" : port, text: $failoverPort)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .focused($addressField, equals: .secondPort)
+                }
+                .modifier(TapToEdit { addressField = .secondPort })
                 if scheme.isHTTP {
                     Picker("Scheme", selection: $failoverScheme) {
                         Text("Same (\(scheme.label))").tag(ServiceScheme?.none)
@@ -297,10 +349,14 @@ struct AddServiceView: View {
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Tried when the first address can't be reached, for example a public or VPN address. Your login or API key is sent there too.")
+                if hasSecondAddress { plainHTTPNote(scheme: secondScheme, host: failoverHost) }
                 if hasSecondAddress, secondScheme == .http, HostKind(host: failoverHost) != .local {
                     Label("HTTP sends your login unencrypted, unless a VPN protects the connection. Use HTTPS for a public address.",
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
+                }
+                if hasSecondAddress, secondScheme == .https {
+                    ownCertificateNote(on: failoverAllowSelfSignedCert, host: failoverHost)
                 }
             }
         }
@@ -315,7 +371,10 @@ struct AddServiceView: View {
             Section {
                 Toggle("Allow self-signed certificate", isOn: $allowSelfSignedCert)
             } footer: {
-                Text("Trusts invalid TLS certs for this host only. Use for homelab services with self-issued certs. Off by default.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Trusts invalid TLS certs for this host only. Use for homelab services with self-issued certs. Off by default.")
+                    ownCertificateNote(on: allowSelfSignedCert, host: host)
+                }
             }
         }
 
@@ -330,6 +389,28 @@ struct AddServiceView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    /// Says before saving what would otherwise only show up as a failed check.
+    @ViewBuilder
+    private func plainHTTPNote(scheme: ServiceScheme, host: String) -> some View {
+        let parts = HostParts(host)
+        if (parts.scheme ?? scheme) == .http, HostKind.blocksPlainHTTP(parts.host) {
+            Label("This will not work with HTTP: iOS blocks it for a full name like \(parts.host). Choose HTTPS, or enter the IP address.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+        }
+    }
+
+    /// iOS refuses the connection before the app is asked, so the switch alone cannot help there.
+    @ViewBuilder
+    private func ownCertificateNote(on: Bool, host: String) -> some View {
+        let name = HostParts(host).host
+        if on, !name.isEmpty, !HostKind.acceptsOwnCertificate(name) {
+            Label("This will not work with a full name like \(name): iOS accepts self-signed certificates only for IP addresses, names without a dot and .local names. Enter the IP address, or use a trusted certificate (for example from Let's Encrypt).",
+                  systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
         }
     }
 
@@ -394,7 +475,8 @@ struct AddServiceView: View {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return false }
         if isCloudService { return true }
-        return !host.trimmingCharacters(in: .whitespaces).isEmpty && Int(port) != nil
+        return !host.trimmingCharacters(in: .whitespaces).isEmpty
+            && (Int(port) != nil || HostParts(host).port != nil)
     }
 
     private var hasSecondAddress: Bool { !failoverHost.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -402,14 +484,28 @@ struct AddServiceView: View {
 
     // MARK: - Host sanitizer (self-hosted)
 
-    private func sanitizeHost(_ raw: String) {
-        let parts = HostParts(raw)
+    /// Moves a scheme and port that are part of the text into their own fields. What the user
+    /// wrote with the address wins over a preset port. Typed text is only split when the field is
+    /// left, because "nas:18443" would otherwise be split after the first digit.
+    private func splitHost() {
+        let parts = HostParts(host)
         if let s = parts.scheme { scheme = s }
-        if let p = parts.port, port.isEmpty { port = String(p) }
-        if parts.host != raw { host = parts.host }
+        if let p = parts.port { port = String(p) }
+        if parts.host != host { host = parts.host }
+    }
+
+    private func splitSecondHost() {
+        let parts = HostParts(failoverHost)
+        if let s = parts.scheme, s.isHTTP == scheme.isHTTP { failoverScheme = s }
+        if let p = parts.port { failoverPort = String(p) }
+        if parts.host != failoverHost { failoverHost = parts.host }
     }
 
     // MARK: - Submit
+
+    private func close() {
+        if let closeSheet { closeSheet() } else { dismiss() }
+    }
 
     private func submit() {
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
@@ -436,10 +532,12 @@ struct AddServiceView: View {
             service.notificationsEnabled = notificationsEnabled
             service.customIcon           = customIcon != effectiveType.icon ? customIcon : nil
             onSave(service)
-            dismiss()
+            close()
             return
         }
 
+        splitHost()   // the field may still have the focus
+        splitSecondHost()
         guard let portInt = Int(port), portInt > 0, portInt <= 65535 else {
             showValidationError = true
             return
@@ -483,7 +581,16 @@ struct AddServiceView: View {
         let trimmedSubnet    = homeNetwork.trimmingCharacters(in: .whitespaces)
         service.homeNetwork  = trimmedSubnet.isEmpty ? nil : trimmedSubnet
         onSave(service)
-        dismiss()
+        close()
     }
 }
 
+/// Puts the cursor in the field when its row is tapped next to the text, too.
+private struct TapToEdit: ViewModifier {
+    let focus: () -> Void
+    func body(content: Content) -> some View {
+        content
+            .contentShape(TapArea())
+            .onTapGesture(perform: focus)
+    }
+}

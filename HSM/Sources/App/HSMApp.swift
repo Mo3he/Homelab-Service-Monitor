@@ -91,6 +91,7 @@ struct HSMApp: App {
             ContentView()
                 .environmentObject(vm)
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                    vm.saveLastResults()
                     LiveDataStore.shared.flushMetricsToDisk()
                     UptimeStore.shared.flush()
                     StatusHistoryStore.shared.flush()
@@ -106,6 +107,8 @@ struct HSMApp: App {
                     UNUserNotificationCenter.current().setBadgeCount(0)
                 }
         }
+
+        .commands { ServiceCommands() }
 
         // MenuBarExtra is macOS-only (NOT available on Mac Catalyst, despite the README's
         // historical claim). Gate it behind a true macOS target so the Catalyst build
@@ -186,6 +189,30 @@ struct HSMApp: App {
         Task {
             let success = await work.value
             task.setTaskCompleted(success: success)
+        }
+    }
+}
+
+// MARK: - Menu
+
+private struct NewServiceKey: FocusedValueKey { typealias Value = () -> Void }
+
+extension FocusedValues {
+    /// Opens the list of service types in the window in front.
+    var newService: (() -> Void)? {
+        get { self[NewServiceKey.self] }
+        set { self[NewServiceKey.self] = newValue }
+    }
+}
+
+private struct ServiceCommands: Commands {
+    @FocusedValue(\.newService) private var newService
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Service…") { newService?() }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(newService == nil)
         }
     }
 }

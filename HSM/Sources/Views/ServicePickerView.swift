@@ -3,9 +3,10 @@ import SwiftUI
 /// Full-page service picker presented when the user taps "+".
 /// Shows all available service types grouped by category with search.
 struct ServicePickerView: View {
-    /// Called with (serviceType, prefilledHost, prefilledPort). Host and port are empty/0 when
-    /// the user picks from the list manually; they are pre-filled when coming from network scan.
-    let onSelect: (ServiceType?, String, Int) -> Void
+    /// Called with the finished service. The form opens inside this sheet: closing the list and
+    /// opening a second sheet took about a second in which taps were lost.
+    let onAdd: (Service) -> Void
+    @State private var choice: AddServiceItem?
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var showDiscovery = false
@@ -53,8 +54,7 @@ struct ServicePickerView: View {
                 if showCustom {
                     Section {
                         Button {
-                            dismiss()
-                            onSelect(nil, "", 0)
+                            choice = AddServiceItem(serviceType: nil)
                         } label: {
                             HStack(spacing: 14) {
                                 ZStack {
@@ -79,7 +79,7 @@ struct ServicePickerView: View {
                                     .foregroundStyle(.tertiary)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeRow)
                     }
                 }
 
@@ -101,10 +101,16 @@ struct ServicePickerView: View {
                     }
                 }
             }
+            .navigationDestination(item: $choice) { item in
+                AddServiceView(serviceType: item.serviceType,
+                               prefilledHost: item.prefilledHost,
+                               prefilledPort: item.prefilledPort,
+                               closeSheet: { dismiss() },
+                               onSave: onAdd)
+            }
             .sheet(isPresented: $showDiscovery) {
                 ServiceDiscoveryView(discovery: discovery) { type, host, port in
-                    dismiss()
-                    onSelect(type, host, port)
+                    choice = AddServiceItem(serviceType: type, prefilledHost: host, prefilledPort: port)
                 }
             }
         }
@@ -112,8 +118,7 @@ struct ServicePickerView: View {
 
     private func serviceRow(_ type: ServiceType) -> some View {
         Button {
-            dismiss()
-            onSelect(type, "", 0)
+            choice = AddServiceItem(serviceType: type)
         } label: {
             HStack(spacing: 14) {
                 ZStack {
@@ -138,7 +143,7 @@ struct ServicePickerView: View {
                     .foregroundStyle(.tertiary)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeRow)
     }
 
     private func iconBackground(for type: ServiceType) -> Color {

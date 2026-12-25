@@ -13,19 +13,11 @@ struct RefreshAllServicesIntent: AppIntent {
         guard !services.isEmpty else {
             return .result(dialog: "No services configured in HSM.")
         }
-        await withTaskGroup(of: Void.self) { group in
-            for service in services {
-                group.addTask {
-                    _ = try? await PingService.shared.check(service, timeout: 5)
-                }
-            }
+        // The same check as in the background, so that the app, the Log and the widgets see it too.
+        await BackgroundRefreshCoordinator.refreshAll()
+        let dialog = await MainActor.run {
+            HealthSummary(ServiceStore.shared.services.map(LiveDataStore.shared.restingStatus), isChecking: false).sentence
         }
-        let latest = await MainActor.run { ServiceStore.shared.services }
-        let online = latest.filter { $0.status == .online }.count
-        let offline = latest.filter { $0.status == .offline }.count
-        let total = latest.count
-        var dialog = "\(online) of \(total) services online."
-        if offline > 0 { dialog += " \(offline) offline." }
         return .result(dialog: IntentDialog(stringLiteral: dialog))
     }
 }

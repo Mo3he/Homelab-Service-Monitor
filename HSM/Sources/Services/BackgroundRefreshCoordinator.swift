@@ -77,9 +77,7 @@ enum BackgroundRefreshCoordinator {
                             }
                             uptimeStore.record(serviceID: service.id, status: liveEntry.status)
                             pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
-                            eventStore.recordTransition(previousStatus: previousStatus,
-                                                        newStatus: liveEntry.status,
-                                                        service: service)
+                            eventStore.record(merged(service: service, liveEntry: liveEntry), previousStatus: previousStatus)
                         }
 
                         do {
@@ -88,7 +86,8 @@ enum BackgroundRefreshCoordinator {
                             if fetched.isEmpty {
                                 degradeCloud(errorMessage: nil)
                             } else {
-                                LiveDataStore.shared.consecutiveFailures[service.id] = 0
+                                live.consecutiveFailures[service.id] = 0
+                                live.noteSignIn(nil, for: service.id)
                                 liveEntry.status = .online
                                 AppLogger.refresh.info("[BG] \(service.name, privacy: .public) (cloud) -> \(liveEntry.status.rawValue, privacy: .public)")
                                 newLiveData[service.id] = liveEntry
@@ -96,9 +95,7 @@ enum BackgroundRefreshCoordinator {
                                 newErrors.removeValue(forKey: service.id)
                                 uptimeStore.record(serviceID: service.id, status: liveEntry.status)
                                 pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
-                                eventStore.recordTransition(previousStatus: previousStatus,
-                                                            newStatus: liveEntry.status,
-                                                            service: service)
+                                eventStore.record(merged(service: service, liveEntry: liveEntry), previousStatus: previousStatus)
                                 // Check per-metric alert rules
                                 if service.notificationsEnabled {
                                     let alertStore = MetricAlertStore.shared
@@ -107,15 +104,16 @@ enum BackgroundRefreshCoordinator {
                                     }
                                 }
                             }
-                        } catch IntegrationError.authFailed {
+                        } catch let e as IntegrationError where e.isSignInProblem {
                             // Not transient — a bad/expired token won't fix itself on retry.
                             AppLogger.refresh.error("[BG] \(service.name, privacy: .public) (cloud) auth failed")
                             liveEntry.status = .degraded
                             newLiveData[service.id] = liveEntry
                             newMetrics[service.id]  = []
-                            newErrors[service.id]   = "Authentication failed. Check your credentials in Edit."
+                            newErrors[service.id]   = e.localizedDescription
                             uptimeStore.record(serviceID: service.id, status: liveEntry.status)
                             pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
+                            eventStore.record(merged(service: service, liveEntry: liveEntry), previousStatus: previousStatus)
                         } catch IntegrationError.transient(let retryAfter) {
                             AppLogger.refresh.info("[BG] \(service.name, privacy: .public) (cloud) rate-limited, retryAfter=\(retryAfter ?? 0)")
                             newErrors[service.id] = IntegrationError.transient(retryAfter: retryAfter).localizedDescription
@@ -142,11 +140,15 @@ enum BackgroundRefreshCoordinator {
                             liveEntry.status = baseStatus
                         }
                         AppLogger.refresh.info("[BG] \(service.name, privacy: .public) -> \(liveEntry.status.rawValue, privacy: .public) (\(Int(result.latencyMs))ms)")
-                        await MainActor.run { LiveDataStore.shared.consecutiveFailures[service.id] = 0 }
+                        live.consecutiveFailures[service.id] = 0
+                        live.noAnswerAway.remove(service.id)
                     } catch {
                         // No connection, or a local service away from home: preserve the
                         // last-known status instead of marking it offline.
-                        if !network.failureCounts(for: service) { return }
+                        if !network.failureCounts(for: service) {
+                            if network.isConnected { live.noAnswerAway.insert(service.id) }
+                            return
+                        }
                         // Cancelled or connection-lost errors are transient — iOS resets open
                         // TCP connections when suspending the app. Not a genuine outage.
                         if let ue = error as? URLError, ue.code == .cancelled || ue.code == .networkConnectionLost {
@@ -168,18 +170,14 @@ enum BackgroundRefreshCoordinator {
                         liveEntry.status = .offline
                         newLiveData[service.id] = liveEntry
                         newMetrics[service.id]  = []
-                        newErrors[service.id] = offlineHint(for: error, service: service)
+                        newErrors[service.id] = offlineHint(for: error, service: service) ?? statusEventErrorDetail(error)
                         historyStore.record(serviceID: service.id, status: .offline, latencyMs: nil)
                         uptimeStore.record(serviceID: service.id, status: .offline)
                         pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
-                        eventStore.recordTransition(previousStatus: previousStatus,
-                                                    newStatus: .offline,
-                                                    service: service,
-                                                    errorDetail: statusEventErrorDetail(error))
-                        let globalOffline = UserDefaults.standard.object(forKey: "globalOfflineNotificationsEnabled") as? Bool ?? true
-                        if (previousStatus == .online || previousStatus == .degraded)
-                           && service.notificationsEnabled && globalOffline {
-                            await NotificationService.postOfflineAlert(for: service)
+                        let updated = merged(service: service, liveEntry: liveEntry)
+                        if let change = eventStore.record(updated, previousStatus: previousStatus,
+                                                          errorDetail: statusEventErrorDetail(error)) {
+                            await NotificationService.post(change, for: updated)
                         }
                         return
                     }
@@ -188,15 +186,11 @@ enum BackgroundRefreshCoordinator {
                     historyStore.record(serviceID: service.id, status: liveEntry.status, latencyMs: liveEntry.latencyMs)
                     uptimeStore.record(serviceID: service.id, status: liveEntry.status)
                     pendingStoreUpdates.append(merged(service: service, liveEntry: liveEntry))
-                    eventStore.recordTransition(previousStatus: previousStatus,
-                                                newStatus: liveEntry.status,
-                                                service: service,
-                                                latencyMs: liveEntry.latencyMs,
-                                                httpStatusCode: liveEntry.httpStatusCode)
-                    let globalRecovery = UserDefaults.standard.object(forKey: "globalRecoveryNotificationsEnabled") as? Bool ?? true
-                    if previousStatus == .offline && (liveEntry.status == .online || liveEntry.status == .degraded)
-                       && service.notificationsEnabled && globalRecovery {
-                        await NotificationService.postRecoveryAlert(for: service)
+                    let updated = merged(service: service, liveEntry: liveEntry)
+                    if let change = eventStore.record(updated, previousStatus: previousStatus,
+                                                      latencyMs: liveEntry.latencyMs,
+                                                      httpStatusCode: liveEntry.httpStatusCode) {
+                        await NotificationService.post(change, for: updated)
                     }
 
                     do {
@@ -220,6 +214,11 @@ enum BackgroundRefreshCoordinator {
                             }
                         }
                         newErrors.removeValue(forKey: service.id)
+                        live.noteSignIn(nil, for: service.id)
+                    } catch let e as IntegrationError where e.isSignInProblem {
+                        live.noteSignIn(e, for: service.id)
+                        newMetrics[service.id] = []
+                        newErrors[service.id] = e.localizedDescription
                     } catch IntegrationError.transient(let retryAfter) {
                         newErrors[service.id] = IntegrationError.transient(retryAfter: retryAfter).localizedDescription
                     } catch {
@@ -234,7 +233,7 @@ enum BackgroundRefreshCoordinator {
         if !pendingStoreUpdates.isEmpty {
             store.batchUpdate(pendingStoreUpdates)
         }
-        live.applyBatch(liveData: newLiveData, metrics: newMetrics, errors: newErrors)
+        live.applyBatch(ids: Set(toCheck.map { $0.0.id }), liveData: newLiveData, metrics: newMetrics, errors: newErrors)
         // The BG task completes right after this returns and the process may suspend —
         // debounced saves would never fire, so flush everything now.
         live.flushMetricsToDisk()

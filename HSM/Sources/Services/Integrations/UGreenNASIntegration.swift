@@ -44,11 +44,11 @@ struct UGreenNASIntegration: ServiceIntegration {
             }
             return result
         } catch UGreenAuthError.totpSecretMissing {
-            return [ServiceMetric(label: "One-Time Code needed", value: "Swipe \u{2192} Edit to add current OTP", icon: "lock.fill", color: .orange, isAlert: true)]
+            throw IntegrationError.signInNeeded("One-time code needed. Enter a current code in Edit.")
         } catch UGreenAuthError.totpFailed {
-            return [ServiceMetric(label: "2FA failed", value: "OTP may have expired - enter a fresh code in Edit", icon: "lock.slash.fill", color: .red, isAlert: true)]
-        } catch {
-            return [ServiceMetric(label: "Auth failed", value: "Check credentials in Edit", icon: "exclamationmark.lock.fill", color: .red, isAlert: true)]
+            throw IntegrationError.signInNeeded("The one-time code is wrong or has expired. Enter a new one in Edit.")
+        } catch UGreenAuthError.loginFailed {
+            throw IntegrationError.authFailed
         }
     }
 

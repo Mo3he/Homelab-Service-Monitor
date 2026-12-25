@@ -11,14 +11,12 @@ private struct CompactLabelStyle: LabelStyle {
 
 struct HomeView: View {
     @EnvironmentObject private var vm: HomeViewModel
+    @Environment(\.isEnabled) private var isEnabled
     @ObservedObject private var network = NetworkMonitor.shared
-    @State private var addServiceRequest: AddServiceItem? = nil
     @State private var editingService: Service?
     @State private var detailService: Service?
     @State private var serviceToDelete: Service?
     @State private var showServicePicker = false
-    @State private var hasAppeared = false
-    @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
 
     fileprivate enum ReorderMode { case none, services, groups }
 
@@ -27,7 +25,6 @@ struct HomeView: View {
     @State private var isSearchActive = false
     @FocusState private var searchFocused: Bool
     // scrollPosition removed - List naturally preserves scroll when ForEach identity is stable
-    @AppStorage("autoRefreshInterval") private var refreshInterval: Double = 30
 
     var body: some View {
         NavigationStack {
@@ -51,20 +48,12 @@ struct HomeView: View {
                         Button { showServicePicker = true } label: {
                             Image(systemName: "plus")
                         }
-                        .keyboardShortcut("n", modifiers: .command)
+                        .accessibilityLabel("New Service")
                     }
                 }
-                .sheet(item: $addServiceRequest) { req in
-                    AddServiceView(serviceType: req.serviceType,
-                                   prefilledHost: req.prefilledHost,
-                                   prefilledPort: req.prefilledPort) { vm.addService($0) }
-                }
+                .focusedSceneValue(\.newService, isEnabled ? { showServicePicker = true } : nil)
                 .sheet(isPresented: $showServicePicker) {
-                    ServicePickerView { type, host, port in
-                        addServiceRequest = AddServiceItem(serviceType: type,
-                                                          prefilledHost: host,
-                                                          prefilledPort: port)
-                    }
+                    ServicePickerView { vm.addService($0) }
                 }
                 .sheet(item: $editingService) { service in
                     AddServiceView(existing: service) { vm.updateService($0) }
@@ -92,47 +81,12 @@ struct HomeView: View {
                 } message: {
                     Text("This service and its history will be removed.")
                 }
-                .onAppear {
-                    // HomeView is mounted (and fires onAppear) even while OnboardingView is
-                    // covering it in a fullScreenCover — without this guard, refresh/auto-refresh
-                    // start immediately on a fresh install, before the user has granted Local
-                    // Network access or even seen the app, wasting checks and risking false
-                    // "offline" reads during that permission-prompt window.
-                    guard hasCompletedOnboarding else { return }
-                    if !hasAppeared {
-                        hasAppeared = true
-                        vm.refreshAll()
-                    }
-                    vm.startAutoRefresh()
-                }
-                .onChange(of: hasCompletedOnboarding) { _, completed in
-                    // Dismissing the onboarding fullScreenCover does not re-fire onAppear (the
-                    // view was already appeared underneath it), so start refresh here instead.
-                    guard completed, !hasAppeared else { return }
-                    hasAppeared = true
-                    vm.refreshAll()
-                    vm.startAutoRefresh()
-                }
-                .onDisappear {
-                    vm.stopAutoRefresh()
-                }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-                    vm.stopAutoRefresh()
-                }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                    guard hasAppeared else { return }
-                    vm.startAutoRefresh()
-                }
-                .onChange(of: refreshInterval) { _, _ in
-                    vm.startAutoRefresh()
-                }
                 .onChange(of: reorderMode) { _, mode in
-                    if mode != .none {
-                        vm.stopAutoRefresh()
-                    } else {
-                        vm.startAutoRefresh()
-                    }
+                    vm.isReordering = mode != .none
                 }
+                // Another tab is open: nobody is moving rows, so the checks can go on.
+                .onAppear { vm.isReordering = reorderMode != .none }
+                .onDisappear { vm.isReordering = false }
         }
     }
 
@@ -156,14 +110,14 @@ struct HomeView: View {
                             Button { vm.searchText = "" } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.smallTarget)
                         }
                         Button("Cancel") {
                             isSearchActive = false
                             vm.searchText = ""
                             searchFocused = false
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.smallTarget)
                         .foregroundStyle(Color.accentColor)
                     }
                 }
@@ -196,7 +150,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("No Internet Connection")
                         .font(.subheadline.bold())
-                    Text("All service checks are paused. Shown status is from the last successful check.")
+                    Text("All service checks are paused until you are connected again.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -249,6 +203,9 @@ struct HomeView: View {
                     filterChip(label: "Online", filter: .online)
                     filterChip(label: "Degraded", filter: .degraded)
                     filterChip(label: "Offline", filter: .offline)
+                    if vm.statusFilter == .paused || vm.health.count(.paused) > 0 {
+                        filterChip(label: "Paused", filter: .paused)
+                    }
                 }
                 .padding(.horizontal, 4)
             }
@@ -271,7 +228,7 @@ struct HomeView: View {
                 .foregroundStyle(isSelected ? .white : .primary)
                 .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.smallTarget)
         .accessibilityLabel("\(label) filter")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityHint(isSelected ? "Tap to show all services" : "Tap to filter by \(label.lowercased())")
@@ -329,6 +286,9 @@ struct HomeView: View {
                         filterChip(label: "Online", filter: .online)
                         filterChip(label: "Degraded", filter: .degraded)
                         filterChip(label: "Offline", filter: .offline)
+                        if vm.statusFilter == .paused || vm.health.count(.paused) > 0 {
+                            filterChip(label: "Paused", filter: .paused)
+                        }
                         Spacer()
                     }
                 }
@@ -367,7 +327,7 @@ struct HomeView: View {
                 ServiceRowView(service: service)
                     .foregroundStyle(.primary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WholeAreaButtonStyle())
                 .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -434,7 +394,7 @@ struct HomeView: View {
                                 Text(header)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.smallTarget)
                     } else {
                         Text(header)
                     }
@@ -450,9 +410,13 @@ struct HomeView: View {
                                     filterChip(label: "Online", filter: .online)
                                     filterChip(label: "Degraded", filter: .degraded)
                                     filterChip(label: "Offline", filter: .offline)
+                                    if vm.statusFilter == .paused || vm.health.count(.paused) > 0 {
+                                        filterChip(label: "Paused", filter: .paused)
+                                    }
                                 }
                                 .padding(.trailing, 8)
                             }
+                            .padding(.trailing, 8)
                             Menu {
                                 Button {
                                     withAnimation { reorderMode = .services }
@@ -486,7 +450,7 @@ struct HomeView: View {
     private func collapsedSummary(for list: [Service]) -> some View {
         let counts = Dictionary(grouping: list, by: vm.effectiveStatus).mapValues(\.count)
         return HStack(spacing: 10) {
-            ForEach([ServiceStatus.online, .degraded, .offline], id: \.self) { status in
+            ForEach([ServiceStatus.online, .degraded, .offline, .paused], id: \.self) { status in
                 if let count = counts[status], count > 0 {
                     HStack(spacing: 4) {
                         Circle().fill(status.color).frame(width: 7, height: 7)
@@ -546,7 +510,7 @@ private struct OverallStatusSection: View {
             Button(action: onTap) {
                 OverallStatusContent(vm: vm)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(WholeAreaButtonStyle())
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
         } header: {
@@ -557,70 +521,65 @@ private struct OverallStatusSection: View {
 
 /// Isolated content view so LiveDataStore changes don't cause the parent List to re-layout.
 private struct OverallStatusContent: View {
-    let vm: HomeViewModel
+    @ObservedObject private var network = NetworkMonitor.shared
+    @ObservedObject var vm: HomeViewModel
     @ObservedObject private var live = LiveDataStore.shared
 
-    private var onlineCount: Int   { vm.services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .online   }.count }
-    private var degradedCount: Int { vm.services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .degraded }.count }
-    private var offlineCount: Int  { vm.services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .offline  }.count }
-    private var overallHealth: ServiceStatus {
-        if vm.services.isEmpty { return .unknown }
-        if vm.isRefreshing { return .checking }
-        let statuses = vm.services.map { live.effectiveStatus(for: $0) }
-        let known = statuses.filter { $0 != .unknown && $0 != .checking }
-        guard !known.isEmpty else { return .unknown }
-        if known.allSatisfy({ $0 == .online }) { return .online }
-        if known.contains(.offline) { return .offline }
-        if known.contains(.degraded) { return .degraded }
-        return .unknown
+    private var health: HealthSummary { live.health(of: vm.services, isRefreshing: vm.isRefreshing) }
+    private var overallHealth: ServiceStatus { health.tone }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var statusAndCounts: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(health.title)
+                .font(.title3.bold())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { counts }
+                VStack(alignment: .leading, spacing: 2) { counts }
+            }
+        }
+    }
+
+    private func refreshed(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            if let date = live.lastRefreshed {
+                Text("refreshed")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                RelativeTimestamp(date: date)
+            }
+        }
+    }
+
+    private var counts: some View {
+        ForEach(health.shown, id: \.self) { status in
+            Label("\(health.count(status)) \(status.label.lowercased())", systemImage: "circle.fill")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(status.color)
+                .labelStyle(CompactLabelStyle())
+                .lineLimit(1)
+        }
     }
 
     var body: some View {
         HStack(spacing: 16) {
             StatusIndicatorView(status: overallHealth, size: 50)
+                .accessibilityHidden(true)   // the title says it
 
-            VStack(alignment: .leading, spacing: 5) {
-                Text(overallHealth.label)
-                    .font(.title3.bold())
-
-                HStack(spacing: 6) {
-                    Label("\(onlineCount) online", systemImage: "circle.fill")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.green)
-                        .labelStyle(CompactLabelStyle())
-                        .fixedSize()
-                    if degradedCount > 0 {
-                        Text("\u{00b7}").foregroundStyle(.tertiary).font(.caption)
-                        Label("\(degradedCount) degraded", systemImage: "circle.fill")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.orange)
-                            .labelStyle(CompactLabelStyle())
-                            .fixedSize()
-                    }
-                    if offlineCount > 0 {
-                        Text("\u{00b7}").foregroundStyle(.tertiary).font(.caption)
-                        Label("\(offlineCount) offline", systemImage: "circle.fill")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.red)
-                            .labelStyle(CompactLabelStyle())
-                            .fixedSize()
-                    }
+            if typeSize.isAccessibilitySize {
+                // No room for two columns.
+                VStack(alignment: .leading, spacing: 5) {
+                    statusAndCounts
+                    refreshed(alignment: .leading)
                 }
-            }
-
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 2) {
-                Text("refreshed")
-                    .font(.caption2)
-                    .foregroundStyle(.quaternary)
-                if let date = live.lastRefreshed {
-                    RelativeTimestamp(date: date)
-                } else {
-                    Text("\u{2013}")
-                        .font(.caption)
-                        .foregroundStyle(.clear)
-                }
+                Spacer(minLength: 0)
+            } else {
+                statusAndCounts
+                Spacer(minLength: 8)
+                refreshed(alignment: .trailing)
             }
 
             Image(systemName: "chevron.right")

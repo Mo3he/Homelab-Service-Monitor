@@ -3,37 +3,51 @@ import SwiftUI
 /// iPad root: sidebar of services + persistent detail panel + event log in a third column.
 struct iPadRootView: View {
     @EnvironmentObject private var vm: HomeViewModel
+    @Environment(\.isEnabled) private var isEnabled
     @ObservedObject private var network = NetworkMonitor.shared
     @State private var selectedServiceID: UUID? = nil
     @State private var columnVisibility = NavigationSplitViewVisibility.all
     @State private var showSettings = false
-    @State private var addServiceRequest: AddServiceItem? = nil
+    /// The Log has its own column when there is room, see `body`.
+    @State private var showLog = false
+    @State private var showOverallHealth = false
+    @State private var logHasColumn = true
     @State private var editingService: Service?
     @State private var serviceToDelete: Service?
     @State private var showServicePicker = false
-    @State private var hasAppeared = false
     // scrollPosition removed - List naturally preserves scroll when ForEach identity is stable
-    @AppStorage("autoRefreshInterval") private var refreshInterval: Double = 30
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebar
-        } content: {
-            detailPanel
-        } detail: {
-            eventLogPanel
+        GeometryReader { geometry in
+            if geometry.size.width >= 1500 {
+                NavigationSplitView(columnVisibility: $columnVisibility) {
+                    sidebar
+                } content: {
+                    detailPanel
+                } detail: {
+                    eventLogPanel
+                }
+            } else {
+                // Three columns squeeze the list and the service unless the window is very wide.
+                NavigationSplitView(columnVisibility: $columnVisibility) {
+                    sidebar
+                        .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 400)
+                } detail: {
+                    detailPanel
+                }
+                .navigationSplitViewStyle(.balanced)
+            }
         }
-        .sheet(item: $addServiceRequest) { req in
-            AddServiceView(serviceType: req.serviceType,
-                           prefilledHost: req.prefilledHost,
-                           prefilledPort: req.prefilledPort) { vm.addService($0) }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 1500 } action: { logHasColumn = $0 }
+        .focusedSceneValue(\.newService, isEnabled ? { showServicePicker = true } : nil)
+        .sheet(isPresented: $showLog) {
+            EventLogView(vm: vm) { showLog = false }
+        }
+        .sheet(isPresented: $showOverallHealth) {
+            OverallHealthView(vm: vm)
         }
         .sheet(isPresented: $showServicePicker) {
-            ServicePickerView { type, host, port in
-                addServiceRequest = AddServiceItem(serviceType: type,
-                                                  prefilledHost: host,
-                                                  prefilledPort: port)
-            }
+            ServicePickerView { vm.addService($0) }
         }
         .sheet(item: $editingService) { svc in
             AddServiceView(existing: svc) { vm.updateService($0) }
@@ -60,21 +74,7 @@ struct iPadRootView: View {
                 scene.title = " "
             }
             #endif
-            if !hasAppeared {
-                hasAppeared = true
-                vm.refreshAll()
-            }
-            vm.startAutoRefresh()
         }
-        .onDisappear { vm.stopAutoRefresh() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            vm.stopAutoRefresh()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            guard hasAppeared else { return }
-            vm.startAutoRefresh()
-        }
-        .onChange(of: refreshInterval) { _, _ in vm.startAutoRefresh() }
     }
 
     // MARK: - Sidebar
@@ -89,7 +89,11 @@ struct iPadRootView: View {
             if !vm.services.isEmpty {
                 overallStatusRow
             }
-            serviceRows
+            if !vm.services.isEmpty { serviceRows }
+        }
+        .onChange(of: vm.services.map(\.id), initial: true) { _, ids in
+            // Start with a service instead of an empty page.
+            if selectedServiceID.map({ !ids.contains($0) }) ?? true { selectedServiceID = firstShown }
         }
         .listStyle(.sidebar)
             .searchable(text: $vm.searchText, prompt: "Search services")
@@ -107,58 +111,89 @@ struct iPadRootView: View {
                         Image(systemName: "gearshape")
                     }
                     .keyboardShortcut(",", modifiers: .command)
+                    if !logHasColumn {
+                        Button { showLog = true } label: {
+                            Image(systemName: "clock.arrow.circlepath")
+                        }
+                        .accessibilityLabel("Log")
+                    }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showServicePicker = true } label: {
                     Image(systemName: "plus")
                 }
-                .keyboardShortcut("n", modifiers: .command)
+                .accessibilityLabel("New Service")
             }
         }
     }
 
+    private var firstShown: UUID? {
+        let ungrouped = vm.services.filter { $0.group == nil || $0.group!.isEmpty }
+        guard let key = vm.displayGroupOrder(hasOther: !ungrouped.isEmpty).first else { return nil }
+        return (key == HomeViewModel.otherSentinel ? ungrouped : vm.services.filter { $0.group == key }).first?.id
+    }
+
     private var overallStatusRow: some View {
-        iPadOverallStatusRow(vm: vm)
+        iPadOverallStatusRow(vm: vm) { showOverallHealth = true }
     }
 
     @ViewBuilder
     private var serviceRows: some View {
         let grouped = !vm.groups.isEmpty && vm.searchText.isEmpty && vm.statusFilter == nil
         if grouped {
-            ForEach(vm.groups, id: \.self) { group in
-                let inGroup = vm.filteredServices.filter { $0.group == group }
-                if !inGroup.isEmpty {
-                    groupSection(title: group, groupKey: group, items: inGroup)
-                }
-            }
             let ungrouped = vm.filteredServices.filter { $0.group == nil || $0.group!.isEmpty }
-            if !ungrouped.isEmpty {
-                groupSection(title: "Other", groupKey: HomeViewModel.otherSentinel, items: ungrouped)
+            let order = vm.displayGroupOrder(hasOther: !ungrouped.isEmpty)
+            ForEach(order, id: \.self) { key in
+                let isOther = key == HomeViewModel.otherSentinel
+                groupSection(title: isOther ? "Other" : key, groupKey: key,
+                             items: isOther ? ungrouped : vm.filteredServices.filter { $0.group == key },
+                             order: order)
             }
         } else {
             Section("Services") { rows(for: vm.filteredServices) }
         }
     }
 
-    private func groupSection(title: String, groupKey: String, items: [Service]) -> some View {
+    private func groupSection(title: String, groupKey: String, items: [Service], order: [String]) -> some View {
         let isCollapsed = vm.isGroupCollapsed(groupKey)
         return Section {
             if !isCollapsed { rows(for: items) }
         } header: {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    vm.toggleGroupCollapsed(groupKey)
+            HStack {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        vm.toggleGroupCollapsed(groupKey)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                        Text(title)
+                    }
                 }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
-                    Text(title)
+                .buttonStyle(.smallTarget)
+                Spacer()
+                if order.count > 1 {
+                    Menu {
+                        Button { withAnimation { vm.moveGroup(groupKey, by: -1, in: order) } } label: {
+                            Label("Move Group Up", systemImage: "arrow.up")
+                        }
+                        .disabled(order.first == groupKey)
+                        Button { withAnimation { vm.moveGroup(groupKey, by: 1, in: order) } } label: {
+                            Label("Move Group Down", systemImage: "arrow.down")
+                        }
+                        .disabled(order.last == groupKey)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.subheadline)
+                            .frame(width: 36, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Reorder \(title)")
                 }
             }
-            .buttonStyle(.plain)
         }
     }
 
@@ -182,11 +217,11 @@ struct iPadRootView: View {
                     Button(role: .destructive) { serviceToDelete = service } label: { Label("Delete", systemImage: "trash") }
                 }
         }
-        .onMove { vm.moveServices(from: $0, to: $1) }
+        .onMove { vm.moveServices(within: list, from: $0, to: $1) }
     }
 
     private func sidebarRow(service: Service) -> some View {
-        iPadSidebarRow(service: service)
+        ServiceRowView(service: service, style: .plain)
     }
 
     @ViewBuilder
@@ -207,7 +242,7 @@ struct iPadRootView: View {
             HStack(spacing: 8) {
                 Image(systemName: network.isOnWiFi ? "wifi.exclamationmark" : "wifi.slash")
                     .foregroundStyle(.orange)
-                Text(network.isOnWiFi ? "Local services may be unreachable on this WiFi." : "Off WiFi - local services paused.")
+                Text(network.isOnWiFi ? "Not your home network - local services paused." : "Off WiFi - local services paused.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Check") {
@@ -225,6 +260,15 @@ struct iPadRootView: View {
         if let id = selectedServiceID, vm.services.contains(where: { $0.id == id }) {
             iPadDetailView(serviceID: id, vm: vm)
                 .id(id)
+        } else if vm.services.isEmpty {
+            ContentUnavailableView {
+                Label("No Services Yet", systemImage: "server.rack")
+            } description: {
+                Text("Add a service to start monitoring your homelab and cloud APIs.")
+            } actions: {
+                Button("Add Your First Service") { showServicePicker = true }
+                    .buttonStyle(.borderedProminent)
+            }
         } else {
             ContentUnavailableView("Select a Service", systemImage: "server.rack", description: Text("Choose a service from the sidebar to see its status and metrics."))
         }
@@ -238,29 +282,23 @@ struct iPadRootView: View {
 }
 
 private struct iPadOverallStatusRow: View {
-    let vm: HomeViewModel
+    @ObservedObject private var network = NetworkMonitor.shared
+    @ObservedObject var vm: HomeViewModel
+    let onTap: () -> Void
     @ObservedObject private var live = LiveDataStore.shared
 
-    private var onlineCount: Int   { vm.services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .online   }.count }
-    private var offlineCount: Int  { vm.services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .offline  }.count }
-    private var overallHealth: ServiceStatus {
-        if vm.services.isEmpty { return .unknown }
-        let statuses = vm.services.map { live.effectiveStatus(for: $0) }
-        let known = statuses.filter { $0 != .unknown && $0 != .checking }
-        guard !known.isEmpty else { return .unknown }
-        if known.allSatisfy({ $0 == .online }) { return .online }
-        if known.contains(.offline) { return .offline }
-        if known.contains(.degraded) { return .degraded }
-        return .unknown
-    }
+    private var health: HealthSummary { live.health(of: vm.services, isRefreshing: vm.isRefreshing) }
+    private var overallHealth: ServiceStatus { health.tone }
 
     var body: some View {
         Section {
+            Button(action: onTap) {
             HStack(spacing: 12) {
                 StatusIndicatorView(status: overallHealth, size: 32)
+                    .accessibilityHidden(true)   // the title says it
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(overallHealth.label).font(.subheadline.bold())
-                    Text("\(onlineCount) online · \(offlineCount) offline")
+                    Text(health.title).font(.subheadline.bold())
+                    Text(health.shown.map { "\(health.count($0)) \($0.label.lowercased())" }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -270,30 +308,8 @@ private struct iPadOverallStatusRow: View {
                 }
             }
             .padding(.vertical, 2)
+            }
+            .buttonStyle(.wholeRow)
         } header: { Text("Overall Health") }
-    }
-}
-
-private struct iPadSidebarRow: View {
-    let service: Service
-    @ObservedObject private var live = LiveDataStore.shared
-
-    var body: some View {
-        let status = live.effectiveStatus(for: service)
-        let liveMs = live.liveData[service.id]?.latencyMs ?? service.latencyMs
-        HStack(spacing: 10) {
-            StatusIndicatorView(status: status, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(service.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                Text(service.displayURL).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
-            if let ms = liveMs {
-                Text(String(format: "%.0f ms", ms))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .padding(.vertical, 2)
     }
 }

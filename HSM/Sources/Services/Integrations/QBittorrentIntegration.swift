@@ -12,13 +12,7 @@ struct QBittorrentIntegration: ServiceIntegration {
             case .accepted(let session):
                 cookie = session   // nil: this server needs no session, e.g. behind a trusted proxy
             case .refused:
-                return [ServiceMetric(
-                    label: "Auth failed",
-                    value: "Check username & password",
-                    icon: "lock.slash.fill",
-                    color: .red,
-                    isAlert: true
-                )]
+                throw IntegrationError.authFailed
             case .unexpected(let statusCode):
                 if (200..<300).contains(statusCode) { throw IntegrationError.unexpectedFormat }
                 throw IntegrationError.serviceError(statusCode: statusCode)

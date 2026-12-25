@@ -20,13 +20,12 @@ struct OpenWrtIntegration: ServiceIntegration {
         loginReq.httpBody = try? JSONSerialization.data(withJSONObject: loginBody)
         let (loginData, _) = try await IntegrationHTTP.session.data(for: loginReq)
 
-        guard let loginJSON = try? JSONSerialization.jsonObject(with: loginData) as? [String: Any],
-              let result = loginJSON["result"] as? [Any],
-              result.count >= 2,
-              (result[0] as? Int) == 0,
+        let result = (try? JSONSerialization.jsonObject(with: loginData) as? [String: Any])?["result"] as? [Any] ?? []
+        if let code = result.first as? Int, code != 0 { throw IntegrationError.authFailed }   // 6 = permission denied
+        guard result.count >= 2,
               let sessionData = result[1] as? [String: Any],
               let session = sessionData["ubus_rpc_session"] as? String else {
-            return [ServiceMetric(label: "Auth failed", value: "Check credentials", icon: "xmark.circle.fill", color: .red, isAlert: true)]
+            throw IntegrationError.unexpectedFormat
         }
 
         // Fetch system info, board model, and all interfaces in parallel

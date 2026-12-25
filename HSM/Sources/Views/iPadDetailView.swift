@@ -6,6 +6,7 @@ struct iPadDetailView: View {
     let serviceID: UUID
     @ObservedObject var vm: HomeViewModel
     @ObservedObject private var live = LiveDataStore.shared
+    @ObservedObject private var network = NetworkMonitor.shared
 
     @Environment(\.openURL) private var openURL
     @State private var editingService: Service?
@@ -16,7 +17,6 @@ struct iPadDetailView: View {
     private var metrics: [ServiceMetric] { live.metrics[serviceID] ?? [] }
     private var visibleMetrics: [ServiceMetric] { vm.visibleMetrics(for: serviceID) }
     private var hiddenMetricItems: [ServiceMetric] { vm.hiddenMetricItems(for: serviceID) }
-    private var metricsError: String? { live.metricsError[serviceID] }
     private var effectiveStatus: ServiceStatus {
         guard let service else { return .unknown }
         return live.effectiveStatus(for: service)
@@ -79,9 +79,13 @@ struct iPadDetailView: View {
                 StatusIndicatorView(status: effectiveStatus, size: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(effectiveStatus.label).font(.headline)
-                    HStack(spacing: 6) {
+                    // The address on a line of its own: a long one would wrap beside the label.
+                    VStack(alignment: .leading, spacing: 3) {
                         let usingFailover = live.liveData[serviceID]?.usingFailover == true
                         Text(usingFailover ? (service.failoverDisplayURL ?? service.displayURL) : service.displayURL)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
                             .font(.caption).foregroundStyle(.secondary)
                         if usingFailover {
                             Label("Second address", systemImage: "arrow.triangle.2.circlepath")
@@ -93,7 +97,8 @@ struct iPadDetailView: View {
                     }
                 }
                 Spacer()
-                if let latency = service.latencyMs {
+                if effectiveStatus != .paused, !service.serviceType.isCloudService,
+                   let latency = live.liveData[serviceID]?.latencyMs ?? service.latencyMs {
                     VStack(alignment: .trailing) {
                         Text(String(format: "%.0f ms", latency))
                             .font(.title3.bold().monospacedDigit())
@@ -103,10 +108,20 @@ struct iPadDetailView: View {
             }
             .padding(.vertical, 4)
 
-            if let code = service.httpStatusCode {
+            if effectiveStatus == .paused {
+                Label("Cannot be reached from this network, so it is not checked. No message is sent.", systemImage: "pause.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if let reason = live.reason(for: service) {
+                Label(reason, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.orange)
+            }
+
+            if !service.serviceType.isCloudService, let code = live.liveData[serviceID]?.httpStatusCode ?? service.httpStatusCode {
                 LabeledContent("HTTP Status", value: "\(code)")
             }
-            if let date = service.lastChecked {
+            if let date = live.liveData[serviceID]?.lastChecked ?? service.lastChecked {
                 LabeledContent("Last checked") {
                     Text(date, style: .relative).foregroundStyle(.secondary)
                 }
@@ -146,7 +161,7 @@ struct iPadDetailView: View {
 
     @ViewBuilder
     private var metricsSection: some View {
-        if !metrics.isEmpty || metricsError != nil {
+        if !metrics.isEmpty {
             Section {
                 ForEach(visibleMetrics) { metric in
                     HStack(spacing: 10) {
@@ -158,7 +173,7 @@ struct iPadDetailView: View {
                                     .foregroundStyle(.tertiary)
                                     .font(.subheadline)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.smallTarget)
                         }
                         Image(systemName: metric.icon).foregroundStyle(metric.color).frame(width: 24)
                         Text(metric.label).foregroundStyle(metric.isAlert ? metric.color : .primary)
@@ -171,13 +186,6 @@ struct iPadDetailView: View {
                     .onTapGesture { selectedMetric = metric }
                 }
                 .onMove { vm.moveMetrics(for: serviceID, from: $0, to: $1) }
-
-                if let error = metricsError, visibleMetrics.isEmpty {
-                    HStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-                        Text(error).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
             } header: {
                 HStack {
                     Text("Live Metrics")
@@ -207,7 +215,7 @@ struct iPadDetailView: View {
                         } label: {
                             Image(systemName: "eye").foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.smallTarget)
                     }
                 }
             } header: {

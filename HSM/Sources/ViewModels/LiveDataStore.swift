@@ -17,8 +17,15 @@ final class LiveDataStore: ObservableObject {
     @Published var metricsError: [UUID: String] = [:]
     @Published private(set) var checkingIDs: Set<UUID> = []
     @Published var lastRefreshed: Date?
+    /// True once all services that can be reached were checked since the app started. Until then
+    /// the shown status is the stored one.
+    @Published var firstCheckDone = false
     /// Consecutive ping failures per service before marking offline.
     var consecutiveFailures: [UUID: Int] = [:]
+    /// Home services whose second address did not answer away from home either.
+    @Published var noAnswerAway: Set<UUID> = []
+    /// Services that answer but refused the login or key.
+    @Published var signInProblems: Set<UUID> = []
     /// Hidden metric labels per service - kept here so ServiceRowView can filter without vm.
     @Published var hiddenMetricLabels: [UUID: Set<String>] = [:]
 
@@ -29,12 +36,64 @@ final class LiveDataStore: ObservableObject {
     // MARK: - Accessors
 
     func effectiveStatus(for service: Service) -> ServiceStatus {
-        if checkingIDs.contains(service.id) { return .checking }
-        let status = liveData[service.id]?.status ?? service.status
-        if status == .offline && NetworkMonitor.shared.isLocal(service) && !NetworkMonitor.shared.canReachService(service) {
-            return .unknown
+        checkingIDs.contains(service.id) ? .checking : restingStatus(for: service)
+    }
+
+    func health(of services: [Service], isRefreshing: Bool) -> HealthSummary {
+        HealthSummary(services.map(restingStatus), isChecking: isRefreshing || !firstCheckDone)
+    }
+
+    /// The status to show when no check of this service is running.
+    func restingStatus(for service: Service) -> ServiceStatus {
+        let network = NetworkMonitor.shared
+        if !network.canReachService(service)
+            || (noAnswerAway.contains(service.id) && !network.failureCounts(for: service)) {
+            return .paused
         }
-        return status
+        let status = liveData[service.id]?.status ?? service.status
+        // It answers, but its data cannot be read: not healthy, and not worth a message either.
+        return status == .online && signInProblems.contains(service.id) ? .degraded : status
+    }
+
+    /// Why a service is not fine, in words, or nil.
+    func reason(for service: Service) -> String? {
+        let status = restingStatus(for: service)
+        if status == .paused { return nil }   // the banner explains it
+        if let error = metricsError[service.id] { return error }
+        if status == .degraded, let code = liveData[service.id]?.httpStatusCode, code >= 400, code != 401, code != 403 {
+            return "The server answers with an error (HTTP \(code))."
+        }
+        if status == .degraded, let limit = service.latencyDegradedMs,
+           let latency = liveData[service.id]?.latencyMs, latency > limit {
+            return "Slower than your limit of \(Int(limit)) ms."
+        }
+        return nil
+    }
+
+    /// Call after each try to fetch the data of a service. nil = it worked.
+    func noteSignIn(_ error: Error?, for id: UUID) {
+        let refused = (error as? IntegrationError)?.isSignInProblem == true
+        if refused != signInProblems.contains(id) {
+            if refused { signInProblems.insert(id) } else { signInProblems.remove(id) }
+        }
+    }
+
+    // MARK: - Widget
+
+    private static let displayStatusKey = "hsm.displayStatus"
+    private var sharedStatus: [String: String]?
+
+    /// Tells the widgets the status that the app shows. The stored list cannot carry it: it keeps
+    /// the last measured status, and versions up to 1.1.2 do not know "paused".
+    func shareStatusWithWidgets() {
+        if DemoMode.isEnabled { return }
+        let status = Dictionary(uniqueKeysWithValues: ServiceStore.shared.services.map {
+            ($0.id.uuidString, restingStatus(for: $0).rawValue)
+        })
+        guard status != sharedStatus else { return }
+        sharedStatus = status
+        UserDefaults(suiteName: "group.net.mohome.hsm")?.set(status, forKey: Self.displayStatusKey)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     // MARK: - Live data mutators (called by HomeViewModel refresh paths)
@@ -45,6 +104,7 @@ final class LiveDataStore: ObservableObject {
 
     func setLive(_ live: ServiceLiveData, for id: UUID) {
         liveData[id] = live
+        shareStatusWithWidgets()
     }
 
     func setMetrics(_ m: [ServiceMetric], for id: UUID) {
@@ -57,16 +117,25 @@ final class LiveDataStore: ObservableObject {
         if let error { metricsError[id] = error } else { metricsError.removeValue(forKey: id) }
     }
 
-    /// Batch-apply a full refresh result in one publish cycle each.
-    func applyBatch(liveData newLD: [UUID: ServiceLiveData],
+    /// Batch-apply the results of the checked services in one publish cycle each. Leaves out a
+    /// service that was removed, or checked again on its own, while the batch was running.
+    func applyBatch(ids: Set<UUID>,
+                    liveData newLD: [UUID: ServiceLiveData],
                     metrics newM: [UUID: [ServiceMetric]],
                     errors newE: [UUID: String]) {
-        liveData     = newLD
-        metrics      = newM
-        metricsError = newE
-        for (id, m) in newM {
-            MetricHistoryStore.shared.record(serviceID: id, metrics: m)
+        var (allLive, allMetrics, allErrors) = (liveData, metrics, metricsError)
+        let existing = Set(ServiceStore.shared.services.map(\.id))
+        for id in ids where existing.contains(id) {
+            if let own = liveData[id]?.lastChecked, own > newLD[id]?.lastChecked ?? .distantPast { continue }
+            allLive[id]    = newLD[id]
+            allMetrics[id] = newM[id]
+            allErrors[id]  = newE[id]
+            if let m = newM[id] { MetricHistoryStore.shared.record(serviceID: id, metrics: m) }
         }
+        liveData     = allLive
+        metrics      = allMetrics
+        metricsError = allErrors
+        shareStatusWithWidgets()
         saveMetrics()
     }
 
@@ -77,6 +146,8 @@ final class LiveDataStore: ObservableObject {
         hiddenMetricLabels.removeValue(forKey: id)
         consecutiveFailures.removeValue(forKey: id)
         checkingIDs.remove(id)
+        noAnswerAway.remove(id)
+        signInProblems.remove(id)
         MetricHistoryStore.shared.remove(serviceID: id)
         saveMetrics()
     }

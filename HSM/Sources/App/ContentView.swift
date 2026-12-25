@@ -32,6 +32,8 @@ struct ContentView: View {
                 iPhoneRootView()
             }
         }
+        .disabled(isLocked)   // also the menu and keyboard shortcuts
+        .modifier(AutoRefresh(vm: vm))
         .preferredColorScheme(preferredColorScheme)
         .overlay {
             if isLocked {
@@ -97,6 +99,40 @@ struct ContentView: View {
                 if success { isLocked = false }
             }
         }
+    }
+}
+
+// MARK: - Automatic checks
+
+/// Runs the checks as long as the app is open, no matter which tab or screen is shown.
+private struct AutoRefresh: ViewModifier {
+    let vm: HomeViewModel
+    @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
+    @AppStorage("autoRefreshInterval") private var refreshInterval: Double = 30
+    @State private var hasStarted = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: start)
+            .onChange(of: hasCompletedOnboarding) { _, _ in start() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                vm.stopAutoRefresh()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                if hasStarted { vm.startAutoRefresh() }
+            }
+            .onChange(of: refreshInterval) { _, _ in
+                if hasStarted { vm.startAutoRefresh() }
+            }
+    }
+
+    /// Not before the welcome screens are done: until then the user has not been asked for
+    /// access to the local network, and every check would fail.
+    private func start() {
+        guard hasCompletedOnboarding, !hasStarted else { return }
+        hasStarted = true
+        vm.refreshAll()
+        vm.startAutoRefresh()
     }
 }
 

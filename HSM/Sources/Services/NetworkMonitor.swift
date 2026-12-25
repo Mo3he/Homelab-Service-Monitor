@@ -57,6 +57,16 @@ final class NetworkMonitor: ObservableObject {
         return !isLocal(service) || (canReachLocal && !isProbing)
     }
 
+    /// Waits until this network has been probed. Before that, a failed check cannot be judged.
+    func waitForProbe() async {
+        for _ in 0..<60 where !pathIsKnown || isProbing {
+            guard (try? await Task.sleep(nanoseconds: 100_000_000)) != nil else { return }
+        }
+    }
+
+    /// Sent when a probe after a network change has an answer: more services may be reachable now.
+    let networkSettled = PassthroughSubject<Void, Never>()
+
     private static let privateNamesKey = "hsm.privateNames"
     /// Names looked up since the last network change.
     private var lookedUpNames: Set<String> = []
@@ -113,6 +123,8 @@ final class NetworkMonitor: ObservableObject {
             try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s
             guard !Task.isCancelled else { return }
             await self.probeAgain()
+            guard !Task.isCancelled else { return }
+            self.networkSettled.send()
         }
     }
 

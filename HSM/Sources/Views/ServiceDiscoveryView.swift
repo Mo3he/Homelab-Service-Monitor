@@ -112,7 +112,7 @@ struct ServiceDiscoveryView: View {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(.secondary)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.smallTarget)
                         }
                     }
                     .padding(.horizontal)
@@ -249,7 +249,7 @@ struct ServiceDiscoveryView: View {
                         .foregroundStyle(.tertiary)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeRow)
         }
     }
 }

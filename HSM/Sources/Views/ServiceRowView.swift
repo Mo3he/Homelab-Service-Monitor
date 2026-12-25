@@ -1,35 +1,62 @@
 import SwiftUI
 
 struct ServiceRowView: View {
+    /// `card` for the iPhone list, `plain` for the iPad sidebar, which draws its own selection.
+    enum Style { case card, plain }
+
     let service: Service
+    var style = Style.card
+    @ObservedObject private var network = NetworkMonitor.shared
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var live = LiveDataStore.shared
 
     private var liveEntry: ServiceLiveData? { live.liveData[service.id] }
     private var metrics: [ServiceMetric] { live.visibleMetrics(for: service.id) }
     private var effectiveStatus: ServiceStatus { live.effectiveStatus(for: service) }
-    private var offlineHint: String? {
-        effectiveStatus == .offline ? live.metricsError[service.id] : nil
-    }
+    private var isGray: Bool { effectiveStatus == .unknown || effectiveStatus == .paused }
+    private var reason: String? { live.reason(for: service) }
 
     private var displayLatency: Double?     { liveEntry?.latencyMs      ?? service.latencyMs }
     private var displayCode: Int?           { liveEntry?.httpStatusCode  ?? service.httpStatusCode }
     private var displayLastChecked: Date?   { liveEntry?.lastChecked     ?? service.lastChecked }
+    private var usesSecondAddress: Bool { liveEntry?.usingFailover == true && effectiveStatus != .paused }
+    private var addressLine: String {
+        guard let code = displayCode, !(200..<300).contains(code), effectiveStatus == .online else { return displayURL }
+        return "HTTP \(code) · \(displayURL)"
+    }
     private var displayURL: String {
         if liveEntry?.usingFailover == true, let fu = service.failoverDisplayURL { return fu }
         return service.friendlyDisplayURL
     }
 
     var body: some View {
+        switch style {
+        case .card:  card
+        case .plain: content.padding(.vertical, 4)
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 14) {
+            HStack(spacing: style == .card ? 14 : 10) {
                 serviceIcon
                 serviceInfo
                 Spacer(minLength: 8)
                 latencyBadge
             }
 
+            if let reason {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text(reason).fixedSize(horizontal: false, vertical: true)   // never cut off the solution
+                }
+                .font(.caption)
+                .foregroundStyle(.orange)
+            }
+
             // Always reserve height for services with integrations so rows don't jump when metrics load
-            if service.serviceType != .generic {
+            // Paused rows stay small: old values help nobody.
+            if service.serviceType != .generic, effectiveStatus != .paused, reason == nil || !metrics.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(metrics) { metric in
@@ -37,9 +64,13 @@ struct ServiceRowView: View {
                         }
                     }
                 }
-                .frame(height: 26)
+                .frame(minHeight: 26)
             }
         }
+    }
+
+    private var card: some View {
+        content
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background {
@@ -77,16 +108,16 @@ struct ServiceRowView: View {
         ZStack(alignment: .bottomTrailing) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(effectiveStatus == .unknown
+                    .fill(isGray
                           ? Color(.systemFill)
                           : effectiveStatus.color.opacity(0.15))
                     .frame(width: 44, height: 44)
                 Image(systemName: service.icon)
-                    .foregroundStyle(effectiveStatus == .unknown ? .secondary : effectiveStatus.color)
+                    .foregroundStyle(isGray ? .secondary : effectiveStatus.color)
                     .font(.system(size: 18, weight: .medium))
             }
 
-            if effectiveStatus != .unknown {
+            if !isGray {
                 Circle()
                     .fill(effectiveStatus.color)
                     .frame(width: 11, height: 11)
@@ -100,30 +131,32 @@ struct ServiceRowView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(service.name)
                 .font(.body.weight(.semibold))
-                .lineLimit(1)
-            if let code = displayCode, !(200..<300).contains(code) {
-                Text("HTTP \(code) · \(displayURL)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            } else {
-                Text(displayURL)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            if let hint = offlineHint {
-                Label(hint, systemImage: "lock.trianglebadge.exclamationmark")
+                .foregroundStyle(Color.primary)   // a selected row in the sidebar turns blue otherwise
+                .lineLimit(2)
+            Text(addressLine)
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .truncationMode(.middle)   // keeps the port visible
+            if usesSecondAddress {
+                Label("Second address", systemImage: "arrow.triangle.2.circlepath")
                     .font(.caption2)
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
+                    .foregroundStyle(.secondary)
             }
         }
     }
 
     private var latencyBadge: some View {
         VStack(alignment: .trailing, spacing: 3) {
-            if let latency = displayLatency {
+            if effectiveStatus == .paused {
+                // Not a Label: in this list its text disappears and it makes the row twice as high.
+                HStack(spacing: 4) {
+                    Image(systemName: "pause.fill")
+                    Text("Paused")
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            } else if let latency = displayLatency {
                 Text(String(format: "%.0f ms", latency))
                     .font(.caption.monospacedDigit().bold())
                     .foregroundStyle(latencyColor(latency))

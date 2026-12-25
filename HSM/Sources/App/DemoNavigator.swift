@@ -49,7 +49,7 @@ enum DemoNavigator {
         case .summaryNotifications:
             NotificationSchedulesView(vm: vm)
         case .addService:
-            ServicePickerView(onSelect: { _, _, _ in })
+            ServicePickerView(onAdd: { _ in })
         case .settings:
             NavigationStack { SettingsView(vm: vm) }
         case .eventLog:

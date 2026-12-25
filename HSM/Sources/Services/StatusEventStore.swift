@@ -16,21 +16,20 @@ final class StatusEventStore: ObservableObject {
 
     private init() { load() }
 
-    /// Records a transition. No-op when the transition is meaningless (no change,
-    /// from .unknown, or from .checking — the latter two are seed states, not real
-    /// "the service moved offline" events).
-    func recordTransition(previousStatus old: ServiceStatus,
-                          newStatus new: ServiceStatus,
-                          service: Service,
-                          latencyMs: Double? = nil,
-                          httpStatusCode: Int? = nil,
-                          errorDetail: String? = nil) {
-        guard old != new, old != .unknown, old != .checking else { return }
+    private var tracker = StatusChangeTracker()
+
+    /// Call after every check. `service` carries the new status, `old` is the one from before the
+    /// check. Writes a change to the Log and returns it, or nil when nothing changed.
+    @discardableResult
+    func record(_ service: Service, previousStatus old: ServiceStatus,
+                latencyMs: Double? = nil, httpStatusCode: Int? = nil,
+                errorDetail: String? = nil) -> StatusChange? {
+        guard let change = tracker.measured(service.status, for: service.id, known: old) else { return nil }
         let event = StatusEvent(
             serviceID: service.id,
             serviceName: service.name,
-            oldStatus: old,
-            newStatus: new,
+            oldStatus: change.old,
+            newStatus: change.new,
             latencyMs: latencyMs,
             httpStatusCode: httpStatusCode,
             errorDetail: errorDetail
@@ -38,6 +37,7 @@ final class StatusEventStore: ObservableObject {
         events.insert(event, at: 0)
         if events.count > maxEvents { events = Array(events.prefix(maxEvents)) }
         save()
+        return change
     }
 
     func clear() {
@@ -76,14 +76,18 @@ final class StatusEventStore: ObservableObject {
     }()
 }
 
-/// Returns a human-readable failure reason suitable for display in the Status Log.
 /// What the user can change when a check fails for a reason other than an outage, or nil.
 func offlineHint(for error: Error, service: Service) -> String? {
     guard let code = (error as? URLError)?.code else { return nil }
     switch code {
-    case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot:
+    case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .secureConnectionFailed:
         // With a second address the error comes from that one.
         let target = service.atSecondAddress ?? service
+        // A failed handshake can have other causes. Only with the switch on is this the likely one.
+        if code == .secureConnectionFailed, !target.allowSelfSignedCert { return nil }
+        if !HostKind.acceptsOwnCertificate(target.host) {
+            return "Certificate not trusted. iOS does not accept a self-signed one for a full name. Use the IP address, or a trusted certificate."
+        }
         return target.allowSelfSignedCert ? nil
             : "Certificate not trusted. Enable \"Allow Self-Signed Certificate\" in Edit."
     case .appTransportSecurityRequiresSecureConnection:
@@ -93,6 +97,7 @@ func offlineHint(for error: Error, service: Service) -> String? {
     }
 }
 
+/// Returns a human-readable failure reason suitable for display in the Status Log.
 func statusEventErrorDetail(_ error: Error) -> String {
     if let ie = error as? IntegrationError {
         return ie.localizedDescription
@@ -108,6 +113,7 @@ func statusEventErrorDetail(_ error: Error) -> String {
                                                return "Plain HTTP blocked by the system for this address"
         case .serverCertificateUntrusted,
              .serverCertificateHasUnknownRoot: return "Certificate not trusted"
+        case .secureConnectionFailed:          return "Secure connection failed"
         case .badServerResponse:               return "Bad server response"
         default:                               return ue.localizedDescription
         }

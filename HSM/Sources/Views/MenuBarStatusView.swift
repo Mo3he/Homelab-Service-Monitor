@@ -50,7 +50,7 @@ struct MenuBarStatusView: View {
 
             // Summary footer
             HStack {
-                Circle().fill(vm.overallHealth.color).frame(width: 8, height: 8)
+                Circle().fill(vm.health.overall.color).frame(width: 8, height: 8)
                 Text(footerText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -68,9 +68,9 @@ struct MenuBarStatusView: View {
     }
 
     private var footerText: String {
-        let online = vm.onlineCount
+        let online = vm.health.count(.online)
         let total  = vm.services.count
-        let offline = vm.offlineCount
+        let offline = vm.health.count(.offline)
         if offline > 0 { return "\(offline) offline, \(online)/\(total) online" }
         return "\(online)/\(total) online"
     }

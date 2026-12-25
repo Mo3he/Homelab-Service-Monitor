@@ -3,6 +3,20 @@ import UserNotifications
 import os
 
 enum NotificationService {
+    /// Sends the message a change is worth, unless the user turned it off.
+    static func post(_ change: StatusChange, for service: Service) async {
+        guard service.notificationsEnabled, let message = change.message else { return }
+        let defaults = UserDefaults.standard
+        switch message {
+        case .offline:
+            guard defaults.object(forKey: "globalOfflineNotificationsEnabled") as? Bool ?? true else { return }
+            await postOfflineAlert(for: service)
+        case .recovery:
+            guard defaults.object(forKey: "globalRecoveryNotificationsEnabled") as? Bool ?? true else { return }
+            await postRecoveryAlert(for: service)
+        }
+    }
+
     static func postOfflineAlert(for service: Service) async {
         AppLogger.notify.info("Posting offline alert for \(service.name, privacy: .public)")
         let content = UNMutableNotificationContent()

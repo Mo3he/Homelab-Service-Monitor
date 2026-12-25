@@ -13,18 +13,7 @@ struct AdGuardIntegration: ServiceIntegration {
 
         guard let url = URL(string: "\(base)/control/stats") else { throw IntegrationError.badURL }
 
-        let json: Any
-        do {
-            json = try await fetchJSON(url: url, headers: headers)
-        } catch IntegrationError.authFailed {
-            return [ServiceMetric(
-                label: "Auth failed",
-                value: "Check username & password",
-                icon: "lock.slash.fill",
-                color: .red,
-                isAlert: true
-            )]
-        }
+        let json = try await fetchJSON(url: url, headers: headers)
 
         guard let d = json as? [String: Any] else { throw IntegrationError.unexpectedFormat }
 

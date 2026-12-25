@@ -107,7 +107,13 @@ struct SettingsView: View {
                     Button {
                         showNotificationSchedules = true
                     } label: {
-                        Label("Summary Notifications", systemImage: "bell.badge")
+                        HStack {
+                            Label { Text("Summary Notifications").foregroundStyle(Color.primary) } icon: { Image(systemName: "bell.badge") }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 }
 

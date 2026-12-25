@@ -44,10 +44,12 @@ struct NginxProxyManagerIntegration: ServiceIntegration {
             tokenReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
             tokenReq.httpBody = try? JSONSerialization.data(withJSONObject: ["identity": email, "secret": password])
             let (tokenData, tokenResp) = try await IntegrationHTTP.session.data(for: tokenReq)
-            guard let http = tokenResp as? HTTPURLResponse, http.statusCode == 200,
-                  let tokenJSON = try? JSONSerialization.jsonObject(with: tokenData) as? [String: Any],
+            let status = (tokenResp as? HTTPURLResponse)?.statusCode ?? 0
+            if [400, 401, 403].contains(status) { throw IntegrationError.authFailed }
+            if status >= 500 { throw IntegrationError.serviceError(statusCode: status) }
+            guard let tokenJSON = try? JSONSerialization.jsonObject(with: tokenData) as? [String: Any],
                   let newToken = tokenJSON["token"] as? String else {
-                return [ServiceMetric(label: "Auth failed", value: "Check credentials", icon: "xmark.circle.fill", color: .red, isAlert: true)]
+                throw IntegrationError.unexpectedFormat
             }
             token = newToken
             await NPMTokenCache.shared.store(token, for: cacheKey)

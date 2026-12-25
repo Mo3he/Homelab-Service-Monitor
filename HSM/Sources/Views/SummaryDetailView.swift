@@ -60,7 +60,7 @@ struct SummaryDetailView: View {
                 // Trigger a refresh so the user sees fresh data immediately
                 Task {
                     for service in services {
-                        await vm.checkAndFetch(service)
+                        await vm.checkAndFetch(service, retryLogin: false)
                     }
                 }
             }

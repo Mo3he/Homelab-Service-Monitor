@@ -31,12 +31,12 @@ struct SynologyIntegration: ServiceIntegration {
             }
             return result
         } catch SynologyAuthError.otpRequired {
-            return [ServiceMetric(label: "One-Time Code needed", value: "Swipe \u{2192} Edit to add current OTP", icon: "lock.fill", color: .orange, isAlert: true)]
+            throw IntegrationError.signInNeeded("One-time code needed. Enter a current code in Edit.")
         } catch SynologyAuthError.otpInvalid {
-            return [ServiceMetric(label: "OTP incorrect or expired", value: "Enter a fresh code in Edit", icon: "lock.slash.fill", color: .red, isAlert: true)]
+            throw IntegrationError.signInNeeded("The one-time code is wrong or has expired. Enter a new one in Edit.")
         } catch IntegrationError.authFailed {
             KeychainHelper.save("", account: sidKey)
-            return [ServiceMetric(label: "Auth failed", value: "Check credentials in Edit", icon: "exclamationmark.lock.fill", color: .red, isAlert: true)]
+            throw IntegrationError.authFailed
         }
     }
 

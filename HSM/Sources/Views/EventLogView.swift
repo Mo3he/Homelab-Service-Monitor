@@ -2,7 +2,10 @@ import SwiftUI
 
 struct EventLogView: View {
     @ObservedObject var vm: HomeViewModel
+    /// Set when shown as a sheet, which needs a way out.
+    var onDone: (() -> Void)?
     @State private var expandedEventID: UUID?
+    @State private var confirmClear = false
 
     var body: some View {
         NavigationStack {
@@ -28,10 +31,19 @@ struct EventLogView: View {
             .navigationTitle("Status Log")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let onDone {
+                    ToolbarItem(placement: .topBarLeading) { Button("Done", action: onDone) }
+                }
                 if !vm.events.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Clear", role: .destructive) {
-                            vm.clearEvents()
+                            confirmClear = true
+                        }
+                        .alert("Clear the log?", isPresented: $confirmClear) {
+                            Button("Clear", role: .destructive) { vm.clearEvents() }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("All entries are removed. This cannot be undone.")
                         }
                     }
                 }

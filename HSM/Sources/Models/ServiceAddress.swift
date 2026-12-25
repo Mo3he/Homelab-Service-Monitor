@@ -45,6 +45,22 @@ enum HostKind: Equatable {
         !addresses.isEmpty && addresses.allSatisfy { HostKind(host: $0) == .local }
     }
 
+    /// Whether iOS lets the app accept a self-signed certificate for this host. For a full name it
+    /// refuses the connection itself and never asks the app. Names that may be reached over plain
+    /// HTTP (see NSExceptionDomains in Info.plist) are not checked that strictly.
+    static func acceptsOwnCertificate(_ raw: String) -> Bool {
+        let host = normalized(raw)
+        if ipv4(host) != nil || host.contains(":") || !host.contains(".") || host.hasSuffix(".local") { return true }
+        return ["ts.net", "netbird.cloud", "netbird.selfhosted"].contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    /// Whether iOS refuses plain HTTP to this host. The exceptions are the same as above.
+    /// False for something that still looks like an unfinished IP address.
+    static func blocksPlainHTTP(_ raw: String) -> Bool {
+        let last = normalized(raw).split(separator: ".").last ?? ""
+        return !acceptsOwnCertificate(raw) && !last.allSatisfy(\.isNumber)
+    }
+
     private static func ipv4(_ host: String) -> [UInt8]? {
         let parts = host.split(separator: ".", omittingEmptySubsequences: false)
         let bytes = parts.compactMap { UInt8($0) }
@@ -196,11 +212,17 @@ struct HostParts: Equatable {
             break
         }
         if let slash = value.firstIndex(of: "/") { value = String(value[..<slash]) }
-        if let colon = value.lastIndex(of: ":"),
+        // More than one colon without brackets is an IPv6 address, and not a port.
+        let bareIPv6 = !value.hasPrefix("[") && value.filter { $0 == ":" }.count > 1
+        if !bareIPv6, let colon = value.lastIndex(of: ":"),
            let number = Int(value[value.index(after: colon)...]), (1...65535).contains(number) {
             value = String(value[..<colon])
             port = number
         }
-        host = value
+        host = value.trimmingCharacters(in: .whitespaces)
     }
+
+    /// Whether a change of the text field came from pasting. Only for an empty field: fast typing
+    /// can arrive as several characters at once and must not be split halfway.
+    static func isPaste(from old: String, to new: String) -> Bool { old.isEmpty && new.count > 1 }
 }

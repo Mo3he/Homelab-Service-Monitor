@@ -37,6 +37,13 @@ final class HomeViewModel: ObservableObject {
     private let uptimeStore = UptimeStore.shared
     private var cancellables = Set<AnyCancellable>()
     private var autoRefreshTask: Task<Void, Never>?
+    /// No checks while the user moves rows: a new list would end the drag.
+    var isReordering = false {
+        didSet {
+            guard isReordering != oldValue else { return }
+            if isReordering { stopAutoRefresh() } else { startAutoRefresh() }
+        }
+    }
     /// Service IDs whose check is currently in-flight. Used by nextCheckDue() to avoid
     /// re-scheduling a service that is already timing out (e.g. a slow TCP failover).
     private var inFlightServiceIDs: Set<UUID> = []
@@ -108,6 +115,17 @@ final class HomeViewModel: ObservableObject {
         }
         // Re-publish StatusEventStore changes through HomeViewModel so existing views
         // that bind to `vm.events` keep working without changes.
+        network.objectWillChange
+            .debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
+            .sink { [weak self] in self?.live.shareStatusWithWidgets() }
+            .store(in: &cancellables)
+        // Services that were out of reach are due by now. Do not wait for the next round.
+        network.networkSettled
+            .sink { [weak self] in
+                guard let self, self.autoRefreshTask != nil, !self.isRefreshing else { return }
+                Task { await self.performBackgroundRefresh() }
+            }
+            .store(in: &cancellables)
         eventStore.$events
             .assign(to: \.events, on: self)
             .store(in: &cancellables)
@@ -223,21 +241,7 @@ final class HomeViewModel: ObservableObject {
         live.effectiveStatus(for: service)
     }
 
-    var onlineCount: Int   { services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .online   }.count }
-    var degradedCount: Int { services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .degraded }.count }
-    var offlineCount: Int  { services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .offline  }.count }
-
-    var overallHealth: ServiceStatus {
-        if services.isEmpty { return .unknown }
-        if isRefreshing { return .checking }
-        let statuses = services.map { live.effectiveStatus(for: $0) }
-        let known = statuses.filter { $0 != .unknown && $0 != .checking }
-        guard !known.isEmpty else { return .unknown }
-        if known.allSatisfy({ $0 == .online }) { return .online }
-        if known.contains(.offline) { return .offline }
-        if known.contains(.degraded) { return .degraded }
-        return .unknown
-    }
+    var health: HealthSummary { live.health(of: services, isRefreshing: isRefreshing) }
 
     // MARK: - Refresh
 
@@ -265,11 +269,13 @@ final class HomeViewModel: ObservableObject {
 
     /// Interactive single-service refresh (swipe action, service detail pull-to-refresh).
     /// Shows a per-row checking indicator. Writes to liveData AND persists to store.
-    func checkAndFetch(_ service: Service) async {
+    /// `retryLogin`: false when nobody asked for it, so that a refused login still waits.
+    func checkAndFetch(_ service: Service, retryLogin: Bool = true) async {
         if DemoMode.isEnabled { return }
         await network.lookUpNames()
         if !network.canReachService(service) { return }
         guard store.services.contains(where: { $0.id == service.id }) else { return }
+        if retryLogin { IntegrationProvider.retryLogin(for: service.id) }
 
         AppLogger.refresh.debug("checkAndFetch: \(service.name, privacy: .public)")
 
@@ -298,10 +304,13 @@ final class HomeViewModel: ObservableObject {
                     updated.status = baseStatus
                 }
                 live.consecutiveFailures[service.id] = 0
+                live.noAnswerAway.remove(service.id)
             } catch {
                 // A cancelled error means the request was interrupted (TCP reset, iOS
                 // killed the task, etc.) — not a genuine service outage. Preserve the
                 // previous status so a single hiccup doesn't flip the row to offline.
+                await network.waitForProbe()
+                markNoAnswer(service, error)
                 let code = (error as? URLError)?.code
                 if code == .cancelled || code == .networkConnectionLost || !network.failureCounts(for: service) {
                     AppLogger.refresh.info("checkAndFetch: \(service.name, privacy: .public) ping cancelled or no route (transient), preserving previous status")
@@ -321,9 +330,9 @@ final class HomeViewModel: ObservableObject {
                 updated.lastChecked    = Date()
                 AppLogger.refresh.error("checkAndFetch: \(service.name, privacy: .public) ping failed: \(error.localizedDescription, privacy: .public)")
                 live.setLive(ServiceLiveData(status: .offline, lastChecked: updated.lastChecked), for: service.id)
-                store.update(updated)
+                store.batchUpdate([updated])
                 live.setMetrics([], for: service.id)
-                live.setError(offlineHint(for: error, service: service), for: service.id)
+                live.setError(offlineHint(for: error, service: service) ?? statusEventErrorDetail(error), for: service.id)
                 recordTransition(previousStatus: previousStatus, service: updated,
                                  errorDetail: statusEventErrorDetail(error))
                 historyStore.record(serviceID: service.id, status: .offline, latencyMs: nil)
@@ -333,18 +342,30 @@ final class HomeViewModel: ObservableObject {
         }
 
         updated.lastChecked = Date()
-        recordTransition(previousStatus: previousStatus, service: updated,
-                         latencyMs: updated.latencyMs, httpStatusCode: updated.httpStatusCode)
-        AppLogger.refresh.info("checkAndFetch: \(service.name, privacy: .public) -> \(updated.status.rawValue, privacy: .public) (\(Int(updated.latencyMs ?? 0))ms HTTP \(updated.httpStatusCode.map(String.init) ?? "n/a", privacy: .public))")
-        if !service.serviceType.isCloudService {
+        if service.serviceType.isCloudService {
+            // Its status is only known once its data has been fetched below.
+            updated.status = previousStatus
+        } else {
+            recordTransition(previousStatus: previousStatus, service: updated,
+                             latencyMs: updated.latencyMs, httpStatusCode: updated.httpStatusCode)
+            AppLogger.refresh.info("checkAndFetch: \(service.name, privacy: .public) -> \(updated.status.rawValue, privacy: .public) (\(Int(updated.latencyMs ?? 0))ms HTTP \(updated.httpStatusCode.map(String.init) ?? "n/a", privacy: .public))")
             historyStore.record(serviceID: updated.id, status: updated.status, latencyMs: updated.latencyMs)
             uptimeStore.record(serviceID: updated.id, status: updated.status)
+            live.setLive(ServiceLiveData(status: updated.status, latencyMs: updated.latencyMs,
+                                         httpStatusCode: updated.httpStatusCode,
+                                         lastChecked: updated.lastChecked,
+                                         usingFailover: usingFailover), for: updated.id)
+            store.batchUpdate([updated])
         }
-        live.setLive(ServiceLiveData(status: updated.status, latencyMs: updated.latencyMs,
-                                     httpStatusCode: updated.httpStatusCode,
-                                     lastChecked: updated.lastChecked,
-                                     usingFailover: usingFailover), for: updated.id)
-        store.update(updated)
+        func setCloudStatus(_ status: ServiceStatus) {
+            guard service.serviceType.isCloudService else { return }
+            updated.status = status
+            recordTransition(previousStatus: previousStatus, service: updated)
+            live.setLive(ServiceLiveData(status: status, lastChecked: updated.lastChecked), for: updated.id)
+            store.batchUpdate([updated])
+        }
+
+        defer { live.shareStatusWithWidgets() }
 
         // Metrics must come from the address that answered.
         let target = usingFailover ? updated.atSecondAddress ?? updated : updated
@@ -356,11 +377,8 @@ final class HomeViewModel: ObservableObject {
             fetched = applyMetricOrder(fetched, serviceID: updated.id)
             live.setMetrics(fetched, for: updated.id)
             live.setError(nil, for: updated.id)
-            // For cloud services, set status based on whether metrics fetch succeeded
-            if service.serviceType.isCloudService && updated.status == .unknown {
-                updated.status = fetched.isEmpty ? .degraded : .online
-                live.liveData[updated.id]?.status = updated.status
-            }
+            live.noteSignIn(nil, for: updated.id)
+            setCloudStatus(fetched.isEmpty ? .degraded : .online)
             // Check per-metric alert rules
             if updated.notificationsEnabled {
                 let alertStore = MetricAlertStore.shared
@@ -369,14 +387,13 @@ final class HomeViewModel: ObservableObject {
                 }
             }
         } catch let error as IntegrationError {
+            live.noteSignIn(error, for: updated.id)
             switch error {
-            case .authFailed:
+            case .authFailed, .signInNeeded:
                 AppLogger.refresh.error("checkAndFetch: \(service.name, privacy: .public) metrics auth failed")
                 live.setMetrics([], for: updated.id)
-                live.setError("Authentication failed. Check your credentials in Edit.", for: updated.id)
-                if service.serviceType.isCloudService {
-                    live.liveData[updated.id]?.status = .degraded
-                }
+                live.setError(error.localizedDescription, for: updated.id)
+                setCloudStatus(.degraded)
             case .transient:
                 // Preserve last-good metrics; just surface the error message so the user
                 // knows the row is being throttled/backed off, not stale.
@@ -384,21 +401,23 @@ final class HomeViewModel: ObservableObject {
             case .serviceError, .unexpectedFormat, .badURL, .redirected:
                 live.setMetrics([], for: updated.id)
                 live.setError(error.localizedDescription, for: updated.id)
-                if service.serviceType.isCloudService {
-                    live.liveData[updated.id]?.status = .degraded
-                }
+                setCloudStatus(.degraded)
             }
         } catch {
             AppLogger.refresh.error("checkAndFetch: \(service.name, privacy: .public) metrics error: \(error.localizedDescription, privacy: .public)")
             live.setMetrics([], for: updated.id)
             live.setError(error.localizedDescription, for: updated.id)
-            if service.serviceType.isCloudService {
-                live.liveData[updated.id]?.status = .degraded
-            }
+            // Without a connection this says nothing about the service.
+            if network.isConnected { setCloudStatus(.degraded) }
         }
     }
 
     // MARK: - Helpers
+
+    private func markNoAnswer(_ service: Service, _ error: Error) {
+        if (error as? URLError)?.code == .cancelled { return }
+        if network.isConnected, !network.failureCounts(for: service) { live.noAnswerAway.insert(service.id) }
+    }
 
     // MARK: - Mutations
 
@@ -460,6 +479,24 @@ final class HomeViewModel: ObservableObject {
         store.move(from: source, to: destination)
     }
 
+    /// Moves inside a part of the list, such as one group. The places in `source` and `destination`
+    /// count only that part, so using them for the whole list would move another service.
+    func moveServices(within part: [Service], from source: IndexSet, to destination: Int) {
+        var moved = part
+        moved.move(fromOffsets: source, toOffset: destination)
+        let ids = Set(part.map(\.id))
+        var next = moved.makeIterator()
+        applyReorder(services.map { ids.contains($0.id) ? next.next() ?? $0 : $0 })
+    }
+
+    func moveGroup(_ group: String, by step: Int, in order: [String]) {
+        guard let index = order.firstIndex(of: group), order.indices.contains(index + step) else { return }
+        var new = order
+        new.swapAt(index, index + step)
+        objectWillChange.send()
+        setGroupOrder(new)
+    }
+
     func applyReorder(_ ordered: [Service]) {
         store.reorder(to: ordered)
     }
@@ -499,35 +536,18 @@ final class HomeViewModel: ObservableObject {
                                   latencyMs: Double? = nil,
                                   httpStatusCode: Int? = nil,
                                   errorDetail: String? = nil) {
-        let new = live.liveData[service.id]?.status ?? service.status
-        guard old != new, old != .unknown, old != .checking else { return }
-
-        // Persist to the shared event store (also keeps `vm.events` in sync via the
-        // assign in init).
-        eventStore.recordTransition(previousStatus: old, newStatus: new, service: service,
-                                    latencyMs: latencyMs, httpStatusCode: httpStatusCode,
-                                    errorDetail: errorDetail)
+        // `service` carries the new status. The live data still holds the old one at this point.
+        guard let change = eventStore.record(service, previousStatus: old, latencyMs: latencyMs,
+                                             httpStatusCode: httpStatusCode, errorDetail: errorDetail)
+        else { return }
 
         // Haptic on meaningful transitions (foreground only; BG path doesn't get here)
         #if !targetEnvironment(macCatalyst)
-        let gen = UINotificationFeedbackGenerator()
-        if new == .offline {
-            gen.notificationOccurred(.error)
-        } else if old == .offline && (new == .online || new == .degraded) {
-            gen.notificationOccurred(.success)
+        if let message = change.message {
+            UINotificationFeedbackGenerator().notificationOccurred(message == .offline ? .error : .success)
         }
         #endif
-
-        // Push notification (if enabled for this service)
-        if service.notificationsEnabled {
-            let globalOffline  = UserDefaults.standard.object(forKey: "globalOfflineNotificationsEnabled")  as? Bool ?? true
-            let globalRecovery = UserDefaults.standard.object(forKey: "globalRecoveryNotificationsEnabled") as? Bool ?? true
-            if new == .offline && (old == .online || old == .degraded) && globalOffline {
-                Task { await NotificationService.postOfflineAlert(for: service) }
-            } else if (new == .online || new == .degraded) && old == .offline && globalRecovery {
-                Task { await NotificationService.postRecoveryAlert(for: service) }
-            }
-        }
+        Task { await NotificationService.post(change, for: service) }
     }
 
     func clearEvents() {
@@ -673,7 +693,8 @@ final class HomeViewModel: ObservableObject {
     func startAutoRefresh() {
         if DemoMode.isEnabled { return }
         autoRefreshTask?.cancel()
-        guard refreshInterval > 0 else { return }
+        autoRefreshTask = nil
+        guard refreshInterval > 0, !isReordering else { return }
         autoRefreshTask = Task {
             while !Task.isCancelled {
                 if !isRefreshing {
@@ -721,6 +742,7 @@ final class HomeViewModel: ObservableObject {
         if DemoMode.isEnabled { return }
         let now = Date()
         let current = store.services
+        defer { if !Task.isCancelled { live.firstCheckDone = true } }
         guard !current.isEmpty else { return }
         await network.lookUpNames()
 
@@ -768,7 +790,7 @@ final class HomeViewModel: ObservableObject {
                         // the ping path: preserve the previous status while offline entirely,
                         // and require consecutive failures before actually flipping to
                         // degraded, instead of reacting to a single bad cycle.
-                        @MainActor func degradeCloud(errorMessage: String?, recordEvent: Bool) {
+                        @MainActor func degradeCloud(errorMessage: String?) {
                             if !self.network.isConnected { return }
                             let failures = (self.live.consecutiveFailures[service.id] ?? 0) + 1
                             self.live.consecutiveFailures[service.id] = failures
@@ -784,19 +806,18 @@ final class HomeViewModel: ObservableObject {
                                 newErrors.removeValue(forKey: service.id)
                             }
                             self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
-                            if recordEvent {
-                                var tmp = service; tmp.status = liveEntry.status
-                                self.recordTransition(previousStatus: previousStatus, service: tmp)
-                            }
+                            var tmp = service; tmp.status = liveEntry.status
+                            self.recordTransition(previousStatus: previousStatus, service: tmp)
                         }
 
                         do {
                             var fetched = try await IntegrationProvider.fetchMetrics(for: service)
                             fetched = self.applyMetricOrder(fetched, serviceID: service.id)
                             if fetched.isEmpty {
-                                degradeCloud(errorMessage: nil, recordEvent: true)
+                                degradeCloud(errorMessage: nil)
                             } else {
                                 self.live.consecutiveFailures[service.id] = 0
+                                self.live.noteSignIn(nil, for: service.id)
                                 liveEntry.status = .online
                                 newLiveData[service.id] = liveEntry
                                 newMetrics[service.id]  = fetched
@@ -814,20 +835,22 @@ final class HomeViewModel: ObservableObject {
                             }
                         } catch let e as IntegrationError {
                             switch e {
-                            case .authFailed:
+                            case .authFailed, .signInNeeded:
                                 // Not transient — a bad/expired token won't fix itself on retry.
                                 liveEntry.status = .degraded
                                 newLiveData[service.id] = liveEntry
                                 newMetrics[service.id]  = []
-                                newErrors[service.id]   = "Authentication failed. Check your credentials in Edit."
+                                newErrors[service.id]   = e.localizedDescription
                                 self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
+                                var tmp = service; tmp.status = liveEntry.status
+                                self.recordTransition(previousStatus: previousStatus, service: tmp)
                             case .transient:
                                 newErrors[service.id] = e.localizedDescription
                             case .serviceError, .unexpectedFormat, .badURL, .redirected:
-                                degradeCloud(errorMessage: e.localizedDescription, recordEvent: false)
+                                degradeCloud(errorMessage: e.localizedDescription)
                             }
                         } catch {
-                            degradeCloud(errorMessage: error.localizedDescription, recordEvent: false)
+                            degradeCloud(errorMessage: error.localizedDescription)
                         }
                         return
                     }
@@ -849,13 +872,18 @@ final class HomeViewModel: ObservableObject {
                             liveEntry.status = baseStatus
                         }
                         self.live.consecutiveFailures[service.id] = 0
+                        self.live.noAnswerAway.remove(service.id)
                     } catch {
                         // No connection, or a local service away from home: preserve the
                         // last-known status — the failure is the network's fault, not the service's.
+                        await self.network.waitForProbe()
+                        self.markNoAnswer(service, error)
                         if !self.network.failureCounts(for: service) { return }
                         // Cancelled or connection-lost errors are transient — iOS resets open
                         // TCP connections when suspending the app. Not a genuine outage.
                         if let ue = error as? URLError, ue.code == .cancelled || ue.code == .networkConnectionLost {
+                            // The app was left during the check: try again as soon as it is back.
+                            if Task.isCancelled { self.lastTried[service.id] = nil }
                             AppLogger.refresh.info("[BG] \(service.name, privacy: .public) ping cancelled/reset (transient), preserving previous status")
                             return
                         }
@@ -872,7 +900,7 @@ final class HomeViewModel: ObservableObject {
                         liveEntry.status = .offline
                         newLiveData[service.id] = liveEntry
                         newMetrics[service.id]  = []
-                        newErrors[service.id] = offlineHint(for: error, service: service)
+                        newErrors[service.id] = offlineHint(for: error, service: service) ?? statusEventErrorDetail(error)
                         var tmp = service; tmp.status = .offline
                         self.recordTransition(previousStatus: previousStatus, service: tmp,
                                              errorDetail: statusEventErrorDetail(error))
@@ -912,11 +940,13 @@ final class HomeViewModel: ObservableObject {
                             }
                         }
                         newErrors.removeValue(forKey: service.id)
+                        self.live.noteSignIn(nil, for: service.id)
                     } catch let e as IntegrationError {
+                        self.live.noteSignIn(e, for: service.id)
                         switch e {
-                        case .authFailed:
+                        case .authFailed, .signInNeeded:
                             newMetrics[service.id] = []
-                            newErrors[service.id]  = "Authentication failed. Check your credentials in Edit."
+                            newErrors[service.id]  = e.localizedDescription
                         case .transient:
                             // Preserve last-good metrics on transient failures.
                             newErrors[service.id] = e.localizedDescription
@@ -936,8 +966,26 @@ final class HomeViewModel: ObservableObject {
 
         // Apply to LiveDataStore - completely separate from HomeViewModel's @Published properties.
         // HomeView never observes LiveDataStore, so the List is never re-rendered by this.
-        live.applyBatch(liveData: newLiveData, metrics: newMetrics, errors: newErrors)
+        live.applyBatch(ids: inFlightIDs, liveData: newLiveData, metrics: newMetrics, errors: newErrors)
         live.lastRefreshed = Date()
+    }
+
+    /// The checks of the open app change only the live data. When the app is left, the last results
+    /// go to the store. Otherwise the next start begins with an old status, and reports an outage
+    /// again that was already reported.
+    func saveLastResults() {
+        if DemoMode.isEnabled { return }
+        store.batchUpdate(store.services.compactMap { service in
+            guard let entry = live.liveData[service.id], entry.status.isMeasured,
+                  entry.lastChecked != service.lastChecked else { return nil }
+            var copy = service
+            copy.status = entry.status
+            copy.lastChecked = entry.lastChecked
+            copy.latencyMs = entry.latencyMs
+            copy.httpStatusCode = entry.httpStatusCode
+            return copy
+        })
+        live.shareStatusWithWidgets()
     }
 
     func stopAutoRefresh() {

@@ -22,6 +22,8 @@ enum IntegrationError: LocalizedError, Equatable {
     case badURL
     case unexpectedFormat
     case authFailed
+    /// The sign-in needs something else from the user, such as a new one-time code.
+    case signInNeeded(String)
     /// The address redirects to another one and the sign-in got lost on the way.
     case redirected
     /// Transient upstream issue (429/502/503/504). Caller should preserve previous
@@ -30,11 +32,20 @@ enum IntegrationError: LocalizedError, Equatable {
     /// Non-transient 5xx. Report to user as a service-side error.
     case serviceError(statusCode: Int)
 
+    /// The user has to change something in Edit. Trying again will not help.
+    var isSignInProblem: Bool {
+        switch self {
+        case .authFailed, .signInNeeded: return true
+        default:                         return false
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .badURL:                     return "Invalid URL"
         case .unexpectedFormat:           return "Unexpected API response"
-        case .authFailed:                 return "Authentication failed"
+        case .authFailed:                 return "Login or key was refused. Check it in Edit."
+        case .signInNeeded(let what):     return what
         case .redirected:                 return "This address redirects to another one. Enter the final address (often HTTPS) in Edit."
         case .transient(let retryAfter):
             if let r = retryAfter { return "Temporarily unavailable. Retry in \(Int(r))s." }

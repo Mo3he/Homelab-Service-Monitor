@@ -10,8 +10,8 @@ private let servicesKey = "hsm.services.v3"
 struct WidgetService: Decodable {
     let id: String?
     let name: String?
-    let status: String?
-    let latencyMs: Double?
+    var status: String?
+    var latencyMs: Double?
     let host: String?
     let serviceType: String?
 }
@@ -24,6 +24,7 @@ struct WidgetEntry: TimelineEntry {
     let online: Int
     let offline: Int
     let degraded: Int
+    let paused: Int
     let services: [WidgetService]
 }
 
@@ -191,7 +192,7 @@ struct HSMWidgetProvider: AppIntentTimelineProvider {
     typealias Entry = WidgetEntry
 
     func placeholder(in context: Context) -> WidgetEntry {
-        WidgetEntry(date: .now, total: 6, online: 5, offline: 1, degraded: 0, services: [])
+        WidgetEntry(date: .now, total: 6, online: 5, offline: 1, degraded: 0, paused: 0, services: [])
     }
     func snapshot(for intent: OverviewWidgetIntent, in context: Context) async -> WidgetEntry {
         aggregateEntry(for: intent)
@@ -212,9 +213,10 @@ struct HSMWidgetProvider: AppIntentTimelineProvider {
         let online   = pool.filter { $0.status == "online" }.count
         let offline  = pool.filter { $0.status == "offline" }.count
         let degraded = pool.filter { $0.status == "degraded" }.count
+        let paused   = pool.filter { $0.status == "paused" }.count
         // Medium view shows the selected services as rows; empty selection = show tip
         let selected: [WidgetService] = selectedIDs.isEmpty ? [] : Array(pool.prefix(8))
-        return WidgetEntry(date: .now, total: pool.count, online: online, offline: offline, degraded: degraded, services: selected)
+        return WidgetEntry(date: .now, total: pool.count, online: online, offline: offline, degraded: degraded, paused: paused, services: selected)
     }
 }
 
@@ -264,7 +266,14 @@ private func loadServices() -> [WidgetService] {
     guard let data = ud.data(forKey: servicesKey),
           let services = try? JSONDecoder().decode([WidgetService].self, from: data)
     else { return [] }
-    return services
+    // What the app shows can differ from the stored status, see LiveDataStore.shareStatusWithWidgets.
+    let shown = ud.dictionary(forKey: "hsm.displayStatus") as? [String: String] ?? [:]
+    return services.map { service in
+        var copy = service
+        if let id = service.id, let status = shown[id] { copy.status = status }
+        if copy.status == "paused" { copy.latencyMs = nil }
+        return copy
+    }
 }
 
 private func loadMetrics(for serviceId: String) -> [WidgetMetric] {
@@ -348,14 +357,16 @@ struct HSMWidgetEntryView: View {
         if entry.total == 0 { return .secondary }
         if entry.offline > 0 { return .red }
         if entry.degraded > 0 { return .orange }
-        return .green
+        return entry.online > 0 && entry.online + entry.paused == entry.total ? .green : .secondary
     }
 
     private var overallLabel: String {
         if entry.total == 0 { return "No services" }
         if entry.offline > 0 { return "\(entry.offline) offline" }
         if entry.degraded > 0 { return "\(entry.degraded) degraded" }
-        return "All online"
+        if entry.online == entry.total { return "All online" }
+        if entry.paused == entry.total { return "Paused" }
+        return entry.paused > 0 ? "\(entry.paused) paused" : "\(entry.online) online"
     }
 
     private var smallView: some View {
@@ -469,7 +480,8 @@ struct HSMWidgetEntryView: View {
         ZStack {
             AccessoryWidgetBackground()
             VStack(spacing: 1) {
-                Image(systemName: entry.offline > 0 ? "exclamationmark.circle" : "checkmark.circle")
+                Image(systemName: entry.offline > 0 ? "exclamationmark.circle"
+                      : entry.total > 0 && entry.paused == entry.total ? "pause.circle" : "checkmark.circle")
                     .font(.title3.bold())
                 Text("\(entry.online)/\(entry.total)")
                     .font(.caption2.bold().monospacedDigit())
@@ -485,7 +497,7 @@ struct HSMWidgetEntryView: View {
                 .foregroundStyle(.secondary)
             if entry.total == 0 {
                 Text("No services").font(.headline)
-            } else if entry.offline == 0 && entry.degraded == 0 {
+            } else if entry.online == entry.total {
                 Text("All \(entry.online) online").font(.headline)
             } else {
                 HStack(spacing: 4) {
@@ -494,6 +506,9 @@ struct HSMWidgetEntryView: View {
                 }
                 if entry.offline > 0 {
                     Label("\(entry.offline) offline", systemImage: "xmark.circle.fill")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if entry.paused > 0 {
+                    Label("\(entry.paused) paused", systemImage: "pause.circle.fill")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

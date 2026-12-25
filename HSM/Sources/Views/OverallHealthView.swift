@@ -1,25 +1,23 @@
 import SwiftUI
 
 struct OverallHealthView: View {
-    let vm: HomeViewModel
+    @ObservedObject var vm: HomeViewModel
     @ObservedObject private var live = LiveDataStore.shared
     @Environment(\.dismiss) private var dismiss
 
-    private var online:   [Service] { vm.services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .online   } }
-    private var degraded: [Service] { vm.services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .degraded } }
-    private var offline:  [Service] { vm.services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .offline  } }
-    private var unknown:  [Service] { vm.services.filter { (live.liveData[$0.id]?.status ?? $0.status) == .unknown  } }
+    private func services(_ status: ServiceStatus) -> [Service] {
+        vm.services.filter { live.restingStatus(for: $0) == status }
+    }
+    private var online:   [Service] { services(.online) }
+    private var degraded: [Service] { services(.degraded) }
+    private var offline:  [Service] { services(.offline) }
+    private var unknown:  [Service] { services(.unknown) }
+    private var paused:   [Service] { services(.paused) }
+    @ObservedObject private var network = NetworkMonitor.shared
     private var total:    Int       { vm.services.count }
 
-    private var overallHealth: ServiceStatus {
-        if vm.services.isEmpty { return .unknown }
-        if vm.isRefreshing { return .checking }
-        let statuses = vm.services.map { live.liveData[$0.id]?.status ?? $0.status }
-        if statuses.allSatisfy({ $0 == .online }) { return .online }
-        if statuses.contains(.offline) { return .offline }
-        if statuses.contains(.degraded) { return .degraded }
-        return .unknown
-    }
+    private var health: HealthSummary { live.health(of: vm.services, isRefreshing: vm.isRefreshing) }
+    private var overallHealth: ServiceStatus { health.tone }
 
     var body: some View {
         NavigationStack {
@@ -28,6 +26,7 @@ struct OverallHealthView: View {
                 if !offline.isEmpty  { statusSection(services: offline,  status: .offline)  }
                 if !degraded.isEmpty { statusSection(services: degraded, status: .degraded) }
                 if !online.isEmpty   { statusSection(services: online,   status: .online)   }
+                if !paused.isEmpty   { statusSection(services: paused,   status: .paused)   }
                 if !unknown.isEmpty  { statusSection(services: unknown,  status: .unknown)  }
             }
             .listStyle(.insetGrouped)
@@ -48,9 +47,10 @@ struct OverallHealthView: View {
             VStack(spacing: 20) {
                 HStack(spacing: 16) {
                     StatusIndicatorView(status: overallHealth, size: 64)
+                        .accessibilityHidden(true)   // the title says it
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(overallHealth.label)
+                        Text(health.title)
                             .font(.title2.bold())
                         if let date = live.lastRefreshed {
                             HStack(spacing: 4) {
@@ -73,8 +73,8 @@ struct OverallHealthView: View {
                             bar(count: online.count,   total: total, color: .green,  width: geo.size.width)
                             bar(count: degraded.count, total: total, color: .orange, width: geo.size.width)
                             bar(count: offline.count,  total: total, color: .red,    width: geo.size.width)
-                            if unknown.count > 0 {
-                                bar(count: unknown.count, total: total, color: .gray, width: geo.size.width)
+                            if unknown.count + paused.count > 0 {
+                                bar(count: unknown.count + paused.count, total: total, color: .gray, width: geo.size.width)
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -87,6 +87,7 @@ struct OverallHealthView: View {
                     pill(count: online.count,   label: "Online",   color: .green)
                     pill(count: degraded.count, label: "Degraded", color: .orange)
                     pill(count: offline.count,  label: "Offline",  color: .red)
+                    pill(count: paused.count,   label: "Paused",   color: .secondary)
                     pill(count: unknown.count,  label: "Unknown",  color: .secondary)
                     Spacer()
                     Text("\(total) total")
@@ -145,7 +146,7 @@ struct OverallHealthView: View {
                     Spacer()
 
                     if let latency = live.liveData[service.id]?.latencyMs ?? service.latencyMs,
-                       status != .offline, !service.serviceType.isCloudService {
+                       status != .offline, status != .paused, !service.serviceType.isCloudService {
                         Text("\(Int(latency)) ms")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)

@@ -20,15 +20,28 @@ final class RefusalLog: @unchecked Sendable {
 // Factory
 enum IntegrationProvider {
     /// Fetches the metrics of a service. Throws when there are none because the server refused
-    /// the credentials.
+    /// the credentials. After a refusal it throws the same error for a while without asking the
+    /// server again, see LoginPause.
     static func fetchMetrics(for service: Service) async throws -> [ServiceMetric] {
-        let log = RefusalLog()
-        let metrics = try await RefusalLog.$current.withValue(log) {
-            try await integration(for: service).fetchMetrics(service: service)
+        if let error = pauseLock.withLock({ loginPause.reason(for: service) }) { throw error }
+        do {
+            let log = RefusalLog()
+            let metrics = try await RefusalLog.$current.withValue(log) {
+                try await integration(for: service).fetchMetrics(service: service)
+            }
+            if metrics.isEmpty, let error = log.error { throw error }
+            return metrics
+        } catch let error as IntegrationError where error.isSignInProblem {
+            pauseLock.withLock { loginPause.note(error, for: service) }
+            throw error
         }
-        if metrics.isEmpty, let error = log.error { throw error }
-        return metrics
     }
+
+    private static let pauseLock = NSLock()
+    private static var loginPause = LoginPause<IntegrationError>()
+
+    /// The user asked for this service, or changed it: try the login again now.
+    static func retryLogin(for id: UUID) { pauseLock.withLock { loginPause.forget(id) } }
 
     static func integration(for service: Service) -> ServiceIntegration {
         switch service.serviceType {

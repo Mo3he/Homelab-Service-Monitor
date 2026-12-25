@@ -21,6 +21,15 @@ final class ServiceAddressTests: XCTestCase {
         XCTAssertFalse(HostKind.allPrivate([]))
     }
 
+    func testOwnCertificateDoesNotWorkForFullNames() {
+        for host in ["192.168.1.2", "100.64.0.5", "[fd00::1]", "nas", "nas.local", "NAS.Local.", "nas.tail1.ts.net"] {
+            XCTAssertTrue(HostKind.acceptsOwnCertificate(host), host)
+        }
+        for host in ["nas.example.org", "nas.lan", "nas.home.arpa", "notts.net"] {
+            XCTAssertFalse(HostKind.acceptsOwnCertificate(host), host)
+        }
+    }
+
     func testLocalReachability() {
         var r = LocalReachability()
         XCTAssertTrue(r.canReachLocal, "on Wi-Fi before the probe")
@@ -103,5 +112,19 @@ final class ServiceAddressTests: XCTestCase {
         XCTAssertEqual(full.port, 8443)
         XCTAssertEqual(HostParts("nas.example").host, "nas.example")
         XCTAssertNil(HostParts("nas.example").port)
+        XCTAssertEqual(HostParts("nas:18443").port, 18443)
+        XCTAssertEqual(HostParts("nas:18443").host, "nas")
+        XCTAssertEqual(HostParts("nas:").host, "nas:", "still typing")
+        XCTAssertNil(HostParts("fe80::1").port, "IPv6 address without a port")
+        XCTAssertEqual(HostParts("fe80::1").host, "fe80::1")
+        XCTAssertEqual(HostParts("[fe80::1]:8080").port, 8080)
+        XCTAssertEqual(HostParts("[fe80::1]:8080").host, "[fe80::1]")
+    }
+
+    /// Splitting "nas:18443" after every key would stop at port 1.
+    func testOnlyPastedTextIsSplitAtOnce() {
+        XCTAssertFalse(HostParts.isPaste(from: "nas:", to: "nas:1"))
+        XCTAssertFalse(HostParts.isPaste(from: "nas:18", to: "nas:1"))
+        XCTAssertTrue(HostParts.isPaste(from: "", to: "https://nas:18443/path"))
     }
 }

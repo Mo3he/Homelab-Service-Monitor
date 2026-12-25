@@ -112,13 +112,17 @@ final class ServiceStore: ObservableObject {
         save()
     }
 
-    /// Update multiple services in a single `@Published` assignment (one objectWillChange, one save).
+    /// Saves the results of checks in a single `@Published` assignment (one objectWillChange, one
+    /// save). Takes over only the status fields: the user may have edited the service meanwhile.
     func batchUpdate(_ updates: [Service]) {
         var copy = services
         var changed = false
         for updated in updates {
             if let idx = copy.firstIndex(where: { $0.id == updated.id }) {
-                copy[idx] = updated
+                copy[idx].status         = updated.status
+                copy[idx].lastChecked    = updated.lastChecked
+                copy[idx].latencyMs      = updated.latencyMs
+                copy[idx].httpStatusCode = updated.httpStatusCode
                 changed = true
             }
         }
