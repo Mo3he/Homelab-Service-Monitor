@@ -8,6 +8,7 @@ enum DemoNavigator {
     enum Screen: String {
         case home
         case serviceDetail
+        case uptimeKuma
         case systemHealth
         case metricDetail
         case metricAlertConfig
@@ -32,6 +33,10 @@ enum DemoNavigator {
             ContentView()
         case .serviceDetail:
             if let service = ServiceStore.shared.services.first(where: { $0.serviceType == .homeAssistant }) {
+                NavigationStack { ServiceDetailView(serviceID: service.id, vm: vm) }
+            } else { Text("missing service") }
+        case .uptimeKuma:
+            if let service = ServiceStore.shared.services.first(where: { $0.serviceType == .uptimeKuma }) {
                 NavigationStack { ServiceDetailView(serviceID: service.id, vm: vm) }
             } else { Text("missing service") }
         case .systemHealth:

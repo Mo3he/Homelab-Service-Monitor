@@ -17,8 +17,9 @@ enum DemoMode {
         guard isEnabled, !didSeed else { return }
         didSeed = true
 
-        // Skip the onboarding sheet
+        // Skip the onboarding and the iCloud notice
         UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
+        UserDefaults.standard.set(true, forKey: "hasSeenICloudSyncAnnouncement")
 
         // Wipe persisted demo state from prior launches so we don't accumulate orphan
         // alert rules / metric history under stale UUIDs.

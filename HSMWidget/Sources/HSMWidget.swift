@@ -219,8 +219,10 @@ struct HSMWidgetProvider: AppIntentTimelineProvider {
         let offline  = pool.filter { $0.status == "offline" }.count
         let degraded = pool.filter { $0.status == "degraded" }.count
         let paused   = pool.filter { $0.status == "paused" }.count
-        // The medium view shows them as rows.
-        let selected = Array(pool.prefix(8))
+        // Rows of the medium view. Without a choice of the user, the ones with a problem come first.
+        let problems = pool.filter { $0.status == "offline" || $0.status == "degraded" }
+        let others = pool.filter { $0.status != "offline" && $0.status != "degraded" }
+        let selected = selectedIDs.isEmpty ? Array((problems + others).prefix(6)) : Array(pool.prefix(8))
         return WidgetEntry(date: .now, total: pool.count, online: online, offline: offline, degraded: degraded, paused: paused, services: selected)
     }
 }

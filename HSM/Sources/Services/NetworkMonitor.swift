@@ -28,7 +28,7 @@ final class NetworkMonitor: ObservableObject {
     var likelyVPN: Bool { reachability.likelyVPN }
 
     /// Whether we expect local-network services to be reachable right now.
-    var canReachLocal: Bool { reachability.canReachLocal }
+    var canReachLocal: Bool { DemoMode.isEnabled || reachability.canReachLocal }
 
     /// Whether a service exists only in the home network, by its address, by what its name
     /// resolved to, or because the user said so.
