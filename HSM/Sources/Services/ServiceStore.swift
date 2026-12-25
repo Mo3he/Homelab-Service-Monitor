@@ -226,7 +226,7 @@ final class ServiceStore: ObservableObject {
               let list = try? decoder.decode([Tombstone].self, from: data)
         else { return }
         let cutoff = Date().addingTimeInterval(-Self.tombstoneRetention)
-        tombstones = Dictionary(uniqueKeysWithValues: list.filter { $0.deletedAt > cutoff }.map { ($0.id, $0.deletedAt) })
+        tombstones = Dictionary(list.filter { $0.deletedAt > cutoff }.map { ($0.id, $0.deletedAt) }, uniquingKeysWith: max)
     }
 
     /// Reloads the TLS-trust registry and invalidates URLSessions, but only when the set of

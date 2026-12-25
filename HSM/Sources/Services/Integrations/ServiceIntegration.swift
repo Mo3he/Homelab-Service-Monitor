@@ -26,9 +26,10 @@ enum IntegrationProvider {
         if let error = pauseLock.withLock({ loginPause.reason(for: service) }) { throw error }
         do {
             let log = RefusalLog()
-            let metrics = try await RefusalLog.$current.withValue(log) {
+            var metrics = try await RefusalLog.$current.withValue(log) {
                 try await integration(for: service).fetchMetrics(service: service)
             }
+            for (index, name) in uniqueNames(metrics.map(\.label)).enumerated() { metrics[index].label = name }
             if metrics.isEmpty, let error = log.error { throw error }
             return metrics
         } catch let error as IntegrationError where error.isSignInProblem {
@@ -131,25 +132,42 @@ extension ServiceIntegration {
     }
 }
 
+extension URLSession {
+    /// Closes a session that has been replaced, once the checks that still use it are done.
+    /// Starting a request in a closed session does not fail, it stops the app.
+    func retire() {
+        Task {
+            try? await Task.sleep(for: .seconds(120))
+            invalidateAndCancel()
+        }
+    }
+}
+
 /// Single ephemeral URLSession shared by all integrations. Mirrors the configuration
 /// PingService uses so transport behavior (timeouts, redirects, no caching) is consistent.
 enum IntegrationHTTP {
     private static var _session: URLSession = IntegrationHTTP.makeSession()
-    static var session: URLSession { _session }
+    private static let lock = NSLock()
+    static var session: URLSession { testSession ?? lock.withLock { _session } }
+    /// Used by "Test Connection" instead of the shared one, see ConnectionTest.
+    @TaskLocal static var testSession: URLSession?
 
-    private static func makeSession() -> URLSession {
+    static func makeSession(_ trust: InsecureTrustRegistry = .shared) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 8
         config.timeoutIntervalForResource = 12
         return URLSession(configuration: config,
-                          delegate: InsecureTrustRegistry.shared,
+                          delegate: trust,
                           delegateQueue: nil)
     }
 
     /// Discards cached TLS sessions and creates a fresh one. Called alongside
     /// PingService.resetSessions() when cert-trust settings change.
     static func resetSession() {
-        _session.invalidateAndCancel()
-        _session = makeSession()
+        let old = lock.withLock {
+            defer { _session = makeSession() }
+            return _session
+        }
+        old.retire()
     }
 }

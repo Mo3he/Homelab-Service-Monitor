@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Network
 
 /// Single source of truth for the in-app status event log. Decoupled from HomeViewModel
 /// so that BackgroundRefreshCoordinator can record transitions when the app is woken
@@ -101,6 +102,16 @@ func offlineHint(for error: Error, service: Service) -> String? {
 func statusEventErrorDetail(_ error: Error) -> String {
     if let ie = error as? IntegrationError {
         return ie.localizedDescription
+    }
+    // From TCP checks. The system text is "The operation couldn't be completed (NWError 61)".
+    if let network = error as? NWError {
+        switch network {
+        case .dns:                 return "Host not found"
+        case .posix(.ETIMEDOUT):   return "Request timed out"
+        case .posix(.ECONNREFUSED), .posix(.EHOSTUNREACH), .posix(.EHOSTDOWN):
+                                   return "Cannot connect to host"
+        default:                   break
+        }
     }
     if let ue = error as? URLError {
         switch ue.code {

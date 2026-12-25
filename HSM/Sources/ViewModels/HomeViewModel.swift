@@ -282,141 +282,9 @@ final class HomeViewModel: ObservableObject {
         live.setChecking(service.id, true)
         defer { live.setChecking(service.id, false) }
 
-        let previousStatus = live.liveData[service.id]?.status ?? service.status
-        var updated = service
-
-        var usingFailover = false
-        if !service.serviceType.isCloudService {
-            let rawTimeout = UserDefaults.standard.double(forKey: "requestTimeoutSeconds")
-            let timeout = max(1, min(rawTimeout > 0 ? rawTimeout : 5, 60))
-            do {
-                let result = try await PingService.shared.check(service, timeout: timeout)
-                updated.latencyMs      = result.latencyMs
-                updated.httpStatusCode = result.httpStatusCode
-                usingFailover          = result.usedFailover
-                let baseStatus: ServiceStatus = result.httpStatusCode.map {
-                    (200..<400).contains($0) || $0 == 401 || $0 == 403 ? .online : .degraded
-                } ?? .online
-                if baseStatus == .online,
-                   let threshold = service.latencyDegradedMs, result.latencyMs > threshold {
-                    updated.status = .degraded
-                } else {
-                    updated.status = baseStatus
-                }
-                live.consecutiveFailures[service.id] = 0
-                live.noAnswerAway.remove(service.id)
-            } catch {
-                // A cancelled error means the request was interrupted (TCP reset, iOS
-                // killed the task, etc.) — not a genuine service outage. Preserve the
-                // previous status so a single hiccup doesn't flip the row to offline.
-                await network.waitForProbe()
-                markNoAnswer(service, error)
-                let code = (error as? URLError)?.code
-                if code == .cancelled || code == .networkConnectionLost || !network.failureCounts(for: service) {
-                    AppLogger.refresh.info("checkAndFetch: \(service.name, privacy: .public) ping cancelled or no route (transient), preserving previous status")
-                    return
-                }
-                let failures = (live.consecutiveFailures[service.id] ?? 0) + 1
-                live.consecutiveFailures[service.id] = failures
-                let retryThreshold = UserDefaults.standard.integer(forKey: "retryCountBeforeOffline")
-                let threshold = retryThreshold > 0 ? retryThreshold : 3
-                if failures < threshold {
-                    AppLogger.refresh.info("checkAndFetch: \(service.name, privacy: .public) failure \(failures)/\(threshold), not yet offline")
-                    return
-                }
-                updated.status         = .offline
-                updated.latencyMs      = nil
-                updated.httpStatusCode = nil
-                updated.lastChecked    = Date()
-                AppLogger.refresh.error("checkAndFetch: \(service.name, privacy: .public) ping failed: \(error.localizedDescription, privacy: .public)")
-                live.setLive(ServiceLiveData(status: .offline, lastChecked: updated.lastChecked), for: service.id)
-                store.batchUpdate([updated])
-                live.setMetrics([], for: service.id)
-                live.setError(offlineHint(for: error, service: service) ?? statusEventErrorDetail(error), for: service.id)
-                recordTransition(previousStatus: previousStatus, service: updated,
-                                 errorDetail: statusEventErrorDetail(error))
-                historyStore.record(serviceID: service.id, status: .offline, latencyMs: nil)
-                uptimeStore.record(serviceID: service.id, status: .offline)
-                return
-            }
-        }
-
-        updated.lastChecked = Date()
-        if service.serviceType.isCloudService {
-            // Its status is only known once its data has been fetched below.
-            updated.status = previousStatus
-        } else {
-            recordTransition(previousStatus: previousStatus, service: updated,
-                             latencyMs: updated.latencyMs, httpStatusCode: updated.httpStatusCode)
-            AppLogger.refresh.info("checkAndFetch: \(service.name, privacy: .public) -> \(updated.status.rawValue, privacy: .public) (\(Int(updated.latencyMs ?? 0))ms HTTP \(updated.httpStatusCode.map(String.init) ?? "n/a", privacy: .public))")
-            historyStore.record(serviceID: updated.id, status: updated.status, latencyMs: updated.latencyMs)
-            uptimeStore.record(serviceID: updated.id, status: updated.status)
-            live.setLive(ServiceLiveData(status: updated.status, latencyMs: updated.latencyMs,
-                                         httpStatusCode: updated.httpStatusCode,
-                                         lastChecked: updated.lastChecked,
-                                         usingFailover: usingFailover), for: updated.id)
-            store.batchUpdate([updated])
-        }
-        func setCloudStatus(_ status: ServiceStatus) {
-            guard service.serviceType.isCloudService else { return }
-            updated.status = status
-            recordTransition(previousStatus: previousStatus, service: updated)
-            live.setLive(ServiceLiveData(status: status, lastChecked: updated.lastChecked), for: updated.id)
-            store.batchUpdate([updated])
-        }
-
-        defer { live.shareStatusWithWidgets() }
-
-        // Metrics must come from the address that answered.
-        let target = usingFailover ? updated.atSecondAddress ?? updated : updated
-        do {
-            var fetched = try await IntegrationProvider.fetchMetrics(for: target)
-            if let latency = updated.latencyMs {
-                fetched.append(ServiceMetric(label: "Response Time", value: "\(Int(latency)) ms", icon: "clock", color: .secondary))
-            }
-            fetched = applyMetricOrder(fetched, serviceID: updated.id)
-            live.setMetrics(fetched, for: updated.id)
-            live.setError(nil, for: updated.id)
-            live.noteSignIn(nil, for: updated.id)
-            setCloudStatus(fetched.isEmpty ? .degraded : .online)
-            // Check per-metric alert rules
-            if updated.notificationsEnabled {
-                let alertStore = MetricAlertStore.shared
-                for metric in fetched where alertStore.shouldFire(metric: metric, serviceID: updated.id) {
-                    Task { await NotificationService.postMetricAlert(for: updated, metric: metric) }
-                }
-            }
-        } catch let error as IntegrationError {
-            live.noteSignIn(error, for: updated.id)
-            switch error {
-            case .authFailed, .signInNeeded:
-                AppLogger.refresh.error("checkAndFetch: \(service.name, privacy: .public) metrics auth failed")
-                live.setMetrics([], for: updated.id)
-                live.setError(error.localizedDescription, for: updated.id)
-                setCloudStatus(.degraded)
-            case .transient:
-                // Preserve last-good metrics; just surface the error message so the user
-                // knows the row is being throttled/backed off, not stale.
-                live.setError(error.localizedDescription, for: updated.id)
-            case .serviceError, .unexpectedFormat, .badURL, .redirected:
-                live.setMetrics([], for: updated.id)
-                live.setError(error.localizedDescription, for: updated.id)
-                setCloudStatus(.degraded)
-            }
-        } catch {
-            AppLogger.refresh.error("checkAndFetch: \(service.name, privacy: .public) metrics error: \(error.localizedDescription, privacy: .public)")
-            live.setMetrics([], for: updated.id)
-            live.setError(error.localizedDescription, for: updated.id)
-            // Without a connection this says nothing about the service.
-            if network.isConnected { setCloudStatus(.degraded) }
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func markNoAnswer(_ service: Service, _ error: Error) {
-        if (error as? URLError)?.code == .cancelled { return }
-        if network.isConnected, !network.failureCounts(for: service) { live.noAnswerAway.insert(service.id) }
+        let outcome = await ServiceChecker.check(service, haptics: true) { live.setLive($0, for: service.id) }
+        live.apply([service.id: outcome])
+        ServiceChecker.save([service.id: outcome])
     }
 
     // MARK: - Mutations
@@ -531,25 +399,6 @@ final class HomeViewModel: ObservableObject {
 
     // MARK: - Status events
 
-    private func recordTransition(previousStatus old: ServiceStatus,
-                                  service: Service,
-                                  latencyMs: Double? = nil,
-                                  httpStatusCode: Int? = nil,
-                                  errorDetail: String? = nil) {
-        // `service` carries the new status. The live data still holds the old one at this point.
-        guard let change = eventStore.record(service, previousStatus: old, latencyMs: latencyMs,
-                                             httpStatusCode: httpStatusCode, errorDetail: errorDetail)
-        else { return }
-
-        // Haptic on meaningful transitions (foreground only; BG path doesn't get here)
-        #if !targetEnvironment(macCatalyst)
-        if let message = change.message {
-            UINotificationFeedbackGenerator().notificationOccurred(message == .offline ? .error : .success)
-        }
-        #endif
-        Task { await NotificationService.post(change, for: service) }
-    }
-
     func clearEvents() {
         eventStore.clear()
     }
@@ -566,14 +415,6 @@ final class HomeViewModel: ObservableObject {
         var order = metricOrder
         order[serviceID.uuidString] = newFull.map(\.label)
         metricOrder = order
-    }
-
-    private func applyMetricOrder(_ fetched: [ServiceMetric], serviceID: UUID) -> [ServiceMetric] {
-        guard let saved = metricOrder[serviceID.uuidString], !saved.isEmpty else { return fetched }
-        let indexed = Dictionary(uniqueKeysWithValues: fetched.map { ($0.label, $0) })
-        let ordered = saved.compactMap { indexed[$0] }
-        let remaining = fetched.filter { !saved.contains($0.label) }
-        return ordered + remaining
     }
 
     private func removeMetricOrder(for id: UUID) {
@@ -746,14 +587,8 @@ final class HomeViewModel: ObservableObject {
         guard !current.isEmpty else { return }
         await network.lookUpNames()
 
-        // Accumulate all results locally; apply in one batch at the end.
-        // These never touch vm.services or any @Published on HomeViewModel.
-        var newLiveData  = live.liveData
-        var newMetrics   = live.metrics
-        var newErrors    = live.metricsError
-
         // Determine which services are due this cycle before launching any I/O.
-        var toCheck: [(Service, ServiceStatus)] = []
+        var toCheck: [Service] = []
         for service in current {
             guard !Task.isCancelled else { break }
             if !force {
@@ -763,210 +598,22 @@ final class HomeViewModel: ObservableObject {
             }
             if !network.canReachService(service) { continue }
             guard store.services.contains(where: { $0.id == service.id }) else { continue }
-            let previousStatus = live.liveData[service.id]?.status ?? service.status
-            toCheck.append((service, previousStatus))
+            toCheck.append(service)
         }
 
         guard !toCheck.isEmpty else { return }
 
         // Mark services as in-flight so nextCheckDue() treats them as not-yet-due while
         // their checks are running (prevents re-scheduling during slow TCP timeouts).
-        let inFlightIDs = Set(toCheck.map { $0.0.id })
+        let inFlightIDs = Set(toCheck.map(\.id))
         inFlightServiceIDs.formUnion(inFlightIDs)
         for id in inFlightIDs { lastTried[id] = now }
         defer { inFlightServiceIDs.subtract(inFlightIDs) }
 
-        // Run all due checks concurrently so a slow/timing-out service doesn't block others.
-        // @MainActor is explicit: child tasks don't inherit isolation automatically in Swift 5.9+.
-        await withTaskGroup(of: Void.self) { group in
-            for (service, previousStatus) in toCheck {
-                group.addTask { @MainActor in
-                    var liveEntry = ServiceLiveData(lastChecked: Date())
-
-                    if service.serviceType.isCloudService {
-                        // A failed cloud check (or one that comes back empty because every
-                        // sub-request inside the integration silently swallowed an error) is
-                        // often just a momentary network blip, not a real degradation. Mirror
-                        // the ping path: preserve the previous status while offline entirely,
-                        // and require consecutive failures before actually flipping to
-                        // degraded, instead of reacting to a single bad cycle.
-                        @MainActor func degradeCloud(errorMessage: String?) {
-                            if !self.network.isConnected { return }
-                            let failures = (self.live.consecutiveFailures[service.id] ?? 0) + 1
-                            self.live.consecutiveFailures[service.id] = failures
-                            let retryThreshold = UserDefaults.standard.integer(forKey: "retryCountBeforeOffline")
-                            let threshold = retryThreshold > 0 ? retryThreshold : 3
-                            guard failures >= threshold else { return }
-                            liveEntry.status = .degraded
-                            newLiveData[service.id] = liveEntry
-                            newMetrics[service.id]  = []
-                            if let errorMessage {
-                                newErrors[service.id] = errorMessage
-                            } else {
-                                newErrors.removeValue(forKey: service.id)
-                            }
-                            self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
-                            var tmp = service; tmp.status = liveEntry.status
-                            self.recordTransition(previousStatus: previousStatus, service: tmp)
-                        }
-
-                        do {
-                            var fetched = try await IntegrationProvider.fetchMetrics(for: service)
-                            fetched = self.applyMetricOrder(fetched, serviceID: service.id)
-                            if fetched.isEmpty {
-                                degradeCloud(errorMessage: nil)
-                            } else {
-                                self.live.consecutiveFailures[service.id] = 0
-                                self.live.noteSignIn(nil, for: service.id)
-                                liveEntry.status = .online
-                                newLiveData[service.id] = liveEntry
-                                newMetrics[service.id]  = fetched
-                                newErrors.removeValue(forKey: service.id)
-                                self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
-                                var tmp = service; tmp.status = liveEntry.status
-                                self.recordTransition(previousStatus: previousStatus, service: tmp)
-                                // Check per-metric alert rules
-                                if service.notificationsEnabled {
-                                    let alertStore = MetricAlertStore.shared
-                                    for metric in fetched where alertStore.shouldFire(metric: metric, serviceID: service.id) {
-                                        await NotificationService.postMetricAlert(for: service, metric: metric)
-                                    }
-                                }
-                            }
-                        } catch let e as IntegrationError {
-                            switch e {
-                            case .authFailed, .signInNeeded:
-                                // Not transient — a bad/expired token won't fix itself on retry.
-                                liveEntry.status = .degraded
-                                newLiveData[service.id] = liveEntry
-                                newMetrics[service.id]  = []
-                                newErrors[service.id]   = e.localizedDescription
-                                self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
-                                var tmp = service; tmp.status = liveEntry.status
-                                self.recordTransition(previousStatus: previousStatus, service: tmp)
-                            case .transient:
-                                newErrors[service.id] = e.localizedDescription
-                            case .serviceError, .unexpectedFormat, .badURL, .redirected:
-                                degradeCloud(errorMessage: e.localizedDescription)
-                            }
-                        } catch {
-                            degradeCloud(errorMessage: error.localizedDescription)
-                        }
-                        return
-                    }
-
-                    do {
-                        let rawTimeout = UserDefaults.standard.double(forKey: "requestTimeoutSeconds")
-                        let timeout = max(1, min(rawTimeout > 0 ? rawTimeout : 5, 60))
-                        let result = try await PingService.shared.check(service, timeout: timeout)
-                        liveEntry.latencyMs      = result.latencyMs
-                        liveEntry.httpStatusCode = result.httpStatusCode
-                        liveEntry.usingFailover  = result.usedFailover
-                        let baseStatus: ServiceStatus = result.httpStatusCode.map {
-                            (200..<400).contains($0) || $0 == 401 || $0 == 403 ? .online : .degraded
-                        } ?? .online
-                        if baseStatus == .online,
-                           let threshold = service.latencyDegradedMs, result.latencyMs > threshold {
-                            liveEntry.status = .degraded
-                        } else {
-                            liveEntry.status = baseStatus
-                        }
-                        self.live.consecutiveFailures[service.id] = 0
-                        self.live.noAnswerAway.remove(service.id)
-                    } catch {
-                        // No connection, or a local service away from home: preserve the
-                        // last-known status — the failure is the network's fault, not the service's.
-                        await self.network.waitForProbe()
-                        self.markNoAnswer(service, error)
-                        if !self.network.failureCounts(for: service) { return }
-                        // Cancelled or connection-lost errors are transient — iOS resets open
-                        // TCP connections when suspending the app. Not a genuine outage.
-                        if let ue = error as? URLError, ue.code == .cancelled || ue.code == .networkConnectionLost {
-                            // The app was left during the check: try again as soon as it is back.
-                            if Task.isCancelled { self.lastTried[service.id] = nil }
-                            AppLogger.refresh.info("[BG] \(service.name, privacy: .public) ping cancelled/reset (transient), preserving previous status")
-                            return
-                        }
-                        // Honor "Retries Before Offline": only flip after N consecutive
-                        // failed cycles, same as checkAndFetch and the BG-task coordinator.
-                        let failures = (self.live.consecutiveFailures[service.id] ?? 0) + 1
-                        self.live.consecutiveFailures[service.id] = failures
-                        let retryThreshold = UserDefaults.standard.integer(forKey: "retryCountBeforeOffline")
-                        let threshold = retryThreshold > 0 ? retryThreshold : 3
-                        if failures < threshold {
-                            AppLogger.refresh.info("[BG] \(service.name, privacy: .public) failure \(failures)/\(threshold), not yet offline")
-                            return
-                        }
-                        liveEntry.status = .offline
-                        newLiveData[service.id] = liveEntry
-                        newMetrics[service.id]  = []
-                        newErrors[service.id] = offlineHint(for: error, service: service) ?? statusEventErrorDetail(error)
-                        var tmp = service; tmp.status = .offline
-                        self.recordTransition(previousStatus: previousStatus, service: tmp,
-                                             errorDetail: statusEventErrorDetail(error))
-                        self.historyStore.record(serviceID: service.id, status: .offline, latencyMs: nil)
-                        self.uptimeStore.record(serviceID: service.id, status: .offline)
-                        return
-                    }
-
-                    newLiveData[service.id] = liveEntry
-                    var tmp = service; tmp.status = liveEntry.status
-                    self.recordTransition(previousStatus: previousStatus, service: tmp,
-                                         latencyMs: liveEntry.latencyMs, httpStatusCode: liveEntry.httpStatusCode)
-                    self.historyStore.record(serviceID: service.id, status: liveEntry.status, latencyMs: liveEntry.latencyMs)
-                    self.uptimeStore.record(serviceID: service.id, status: liveEntry.status)
-
-                    // Metrics must come from the address that answered.
-                    let target = liveEntry.usingFailover ? service.atSecondAddress ?? service : service
-                    do {
-                        var fetched = try await IntegrationProvider.fetchMetrics(for: target)
-                        if fetched.isEmpty && liveEntry.status != .offline {
-                            // Integration returned nothing (e.g. all sub-requests timed
-                            // out after returning from background). Keep previous metrics
-                            // but update the Response Time value in-place.
-                            self.updateResponseTime(in: &newMetrics, serviceID: service.id, latencyMs: liveEntry.latencyMs)
-                        } else {
-                            if let latency = liveEntry.latencyMs {
-                                fetched.append(ServiceMetric(label: "Response Time", value: "\(Int(latency)) ms", icon: "clock", color: .secondary))
-                            }
-                            fetched = self.applyMetricOrder(fetched, serviceID: service.id)
-                            newMetrics[service.id] = fetched
-                        }
-                        // Check per-metric alert rules
-                        if service.notificationsEnabled {
-                            let alertStore = MetricAlertStore.shared
-                            for metric in (newMetrics[service.id] ?? []) where alertStore.shouldFire(metric: metric, serviceID: service.id) {
-                                await NotificationService.postMetricAlert(for: service, metric: metric)
-                            }
-                        }
-                        newErrors.removeValue(forKey: service.id)
-                        self.live.noteSignIn(nil, for: service.id)
-                    } catch let e as IntegrationError {
-                        self.live.noteSignIn(e, for: service.id)
-                        switch e {
-                        case .authFailed, .signInNeeded:
-                            newMetrics[service.id] = []
-                            newErrors[service.id]  = e.localizedDescription
-                        case .transient:
-                            // Preserve last-good metrics on transient failures.
-                            newErrors[service.id] = e.localizedDescription
-                        case .serviceError, .unexpectedFormat, .badURL, .redirected:
-                            newErrors[service.id] = e.localizedDescription
-                        }
-                    } catch {
-                        // Network error after a successful ping (e.g. integration API
-                        // timed out while the host itself responded). Keep previous
-                        // metrics but update Response Time.
-                        self.updateResponseTime(in: &newMetrics, serviceID: service.id, latencyMs: liveEntry.latencyMs)
-                        newErrors[service.id] = error.localizedDescription
-                    }
-                }
-            }
-        }
-
-        // Apply to LiveDataStore - completely separate from HomeViewModel's @Published properties.
-        // HomeView never observes LiveDataStore, so the List is never re-rendered by this.
-        live.applyBatch(ids: inFlightIDs, liveData: newLiveData, metrics: newMetrics, errors: newErrors)
+        // Shows the results in LiveDataStore, which HomeView does not observe: its List stays as it is.
+        let outcomes = await ServiceChecker.checkAll(toCheck, haptics: true)
+        // Left during the check: try again as soon as the app is back.
+        for (id, outcome) in outcomes where outcome.wasCancelled { lastTried[id] = nil }
         live.lastRefreshed = Date()
     }
 
@@ -993,19 +640,4 @@ final class HomeViewModel: ObservableObject {
         autoRefreshTask = nil
     }
 
-    /// Update only the Response Time metric inside an existing metrics array,
-    /// preserving all other (integration-provided) metrics from the previous fetch.
-    private func updateResponseTime(in metricsDict: inout [UUID: [ServiceMetric]], serviceID: UUID, latencyMs: Double?) {
-        guard var existing = metricsDict[serviceID] else { return }
-        if let idx = existing.firstIndex(where: { $0.label == "Response Time" }) {
-            if let latency = latencyMs {
-                existing[idx] = ServiceMetric(label: "Response Time", value: "\(Int(latency)) ms", icon: "clock", color: .secondary)
-            } else {
-                existing.remove(at: idx)
-            }
-        } else if let latency = latencyMs {
-            existing.append(ServiceMetric(label: "Response Time", value: "\(Int(latency)) ms", icon: "clock", color: .secondary))
-        }
-        metricsDict[serviceID] = existing
-    }
 }

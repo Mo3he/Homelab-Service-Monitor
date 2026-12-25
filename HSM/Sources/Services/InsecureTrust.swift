@@ -13,6 +13,12 @@ final class InsecureTrustRegistry: NSObject, URLSessionTaskDelegate, @unchecked 
 
     private override init() { super.init() }
 
+    /// Only for "Test Connection": trusts what the form says, apart from the saved services.
+    init(for service: Service) {
+        trustedHosts = Set(service.trustedHosts)
+        super.init()
+    }
+
     func reload(from services: [Service]) {
         let hosts = Set(services.flatMap(\.trustedHosts))
         lock.lock(); defer { lock.unlock() }

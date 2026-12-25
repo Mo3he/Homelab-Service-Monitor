@@ -10,15 +10,27 @@ struct CheckResult {
 
 actor PingService {
     static let shared = PingService()
-    private init() {}
-
-    private var session: URLSession = PingService.makeSession()
+    private let trust: InsecureTrustRegistry
+    private var session: URLSession
 
     // Separate session for failover attempts so timed-out primary connections
     // cannot contaminate the failover's connection pool.
-    private var failoverSession: URLSession = PingService.makeSession()
+    private var failoverSession: URLSession
 
-    private static func makeSession() -> URLSession {
+    /// `trust` differs only for "Test Connection".
+    init(trust: InsecureTrustRegistry = .shared) {
+        self.trust = trust
+        session = Self.makeSession(trust)
+        failoverSession = Self.makeSession(trust)
+    }
+
+    /// Ends the sessions of an instance that is no longer needed.
+    func close() {
+        session.invalidateAndCancel()
+        failoverSession.invalidateAndCancel()
+    }
+
+    private static func makeSession(_ trust: InsecureTrustRegistry) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         // Per-check budgets are set via request.timeoutInterval (user setting, 1-60s).
         // The session-level values must not undercut them: timeoutIntervalForResource
@@ -28,7 +40,7 @@ actor PingService {
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 60
         return URLSession(configuration: config,
-                          delegate: InsecureTrustRegistry.shared,
+                          delegate: trust,
                           delegateQueue: nil)
     }
 
@@ -36,10 +48,10 @@ actor PingService {
     /// Called whenever the cert-trust settings change so iOS cannot resume a
     /// previously-trusted TLS session and bypass the auth challenge.
     func resetSessions() {
-        session.invalidateAndCancel()
-        failoverSession.invalidateAndCancel()
-        session = PingService.makeSession()
-        failoverSession = PingService.makeSession()
+        session.retire()
+        failoverSession.retire()
+        session = PingService.makeSession(trust)
+        failoverSession = PingService.makeSession(trust)
     }
 
     func check(_ service: Service, timeout: Double = 5) async throws -> CheckResult {

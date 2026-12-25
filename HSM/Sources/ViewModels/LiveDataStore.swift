@@ -87,9 +87,9 @@ final class LiveDataStore: ObservableObject {
     /// the last measured status, and versions up to 1.1.2 do not know "paused".
     func shareStatusWithWidgets() {
         if DemoMode.isEnabled { return }
-        let status = Dictionary(uniqueKeysWithValues: ServiceStore.shared.services.map {
+        let status = Dictionary(ServiceStore.shared.services.map {
             ($0.id.uuidString, restingStatus(for: $0).rawValue)
-        })
+        }, uniquingKeysWith: { first, _ in first })
         guard status != sharedStatus else { return }
         sharedStatus = status
         UserDefaults(suiteName: "group.net.mohome.hsm")?.set(status, forKey: Self.displayStatusKey)
@@ -117,20 +117,21 @@ final class LiveDataStore: ObservableObject {
         if let error { metricsError[id] = error } else { metricsError.removeValue(forKey: id) }
     }
 
-    /// Batch-apply the results of the checked services in one publish cycle each. Leaves out a
-    /// service that was removed, or checked again on its own, while the batch was running.
-    func applyBatch(ids: Set<UUID>,
-                    liveData newLD: [UUID: ServiceLiveData],
-                    metrics newM: [UUID: [ServiceMetric]],
-                    errors newE: [UUID: String]) {
+    /// Shows the results of a check in one publish cycle each. Leaves out a service that was
+    /// removed, or checked again on its own, while the check was running.
+    func apply(_ outcomes: [UUID: ServiceChecker.Outcome]) {
         var (allLive, allMetrics, allErrors) = (liveData, metrics, metricsError)
         let existing = Set(ServiceStore.shared.services.map(\.id))
-        for id in ids where existing.contains(id) {
-            if let own = liveData[id]?.lastChecked, own > newLD[id]?.lastChecked ?? .distantPast { continue }
-            allLive[id]    = newLD[id]
-            allMetrics[id] = newM[id]
-            allErrors[id]  = newE[id]
-            if let m = newM[id] { MetricHistoryStore.shared.record(serviceID: id, metrics: m) }
+        for (id, outcome) in outcomes where existing.contains(id) {
+            if let new = outcome.live {
+                if let own = liveData[id]?.lastChecked, own > new.lastChecked ?? .distantPast { continue }
+                allLive[id] = new
+            }
+            if let new = outcome.metrics {
+                allMetrics[id] = new
+                MetricHistoryStore.shared.record(serviceID: id, metrics: new)
+            }
+            if case .set(let text) = outcome.error { allErrors[id] = text }
         }
         liveData     = allLive
         metrics      = allMetrics

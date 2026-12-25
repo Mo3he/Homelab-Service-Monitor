@@ -120,10 +120,12 @@ struct GlancesIntegration: ServiceIntegration {
     /// Cache resolved API version per base URL so we only probe once per host.
     /// Entry expires after 24 hours so a v3→v4 upgrade is picked up without an app restart.
     private static var versionCache: [String: (base: String, expiry: Date)] = [:]
+    /// Several Glances services are checked at the same time.
+    private static let cacheLock = NSLock()
 
     /// Try Glances API v4 first; fall back to v3 for older installations.
     private func resolvedAPIBase(base: String) async -> String {
-        if let entry = GlancesIntegration.versionCache[base], entry.expiry > Date() {
+        if let entry = Self.cacheLock.withLock({ Self.versionCache[base] }), entry.expiry > Date() {
             return entry.base
         }
         let resolved: String
@@ -134,7 +136,7 @@ struct GlancesIntegration: ServiceIntegration {
         } else {
             resolved = "\(base)/api/3"
         }
-        GlancesIntegration.versionCache[base] = (base: resolved, expiry: Date().addingTimeInterval(86400))
+        Self.cacheLock.withLock { Self.versionCache[base] = (base: resolved, expiry: Date().addingTimeInterval(86400)) }
         return resolved
     }
 

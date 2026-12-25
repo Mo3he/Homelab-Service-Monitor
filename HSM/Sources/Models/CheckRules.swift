@@ -3,6 +3,29 @@ import Foundation
 // Rules about check results without any UI or Apple-only framework, so that `swift test` can
 // check them on any computer (see Package.swift).
 
+/// Judges the result of a check.
+enum CheckRule {
+    /// A refused login still shows that the service answers.
+    static func status(httpStatusCode: Int?, latencyMs: Double, slowAbove limit: Double?) -> ServiceStatus {
+        if let code = httpStatusCode, !(200..<400).contains(code), code != 401, code != 403 { return .degraded }
+        if let limit, latencyMs > limit { return .degraded }
+        return .online
+    }
+
+    enum Failure: Equatable {
+        case saysNothing
+        /// Down only after some more failures in a row. Carries the number so far.
+        case notYet(Int)
+        case down(Int)
+    }
+
+    /// `counts`: false when the network is the likely cause. `allowed` is the setting "Retries Before Offline".
+    static func failure(isInterruption: Bool, counts: Bool, earlier: Int, allowed: Int) -> Failure {
+        if isInterruption || !counts { return .saysNothing }
+        return earlier + 1 < allowed ? .notYet(earlier + 1) : .down(earlier + 1)
+    }
+}
+
 /// A change of status that belongs in the Log. nil when nothing changed, or when one of the two
 /// is not a measured status.
 struct StatusChange: Equatable {
@@ -112,5 +135,20 @@ struct HealthSummary: Equatable {
     /// The statuses to list with their number. "Online" is always there.
     var shown: [ServiceStatus] {
         [.online, .degraded, .offline, .paused, .unknown].filter { $0 == .online || count($0) > 0 }
+    }
+}
+
+/// Order, hidden values and alerts are all kept by the name of a value, so a name may occur once
+/// per service. Servers do send the same one twice: a machine with two NVMe drives has two sensors
+/// called "Composite". The first keeps its name, the next become "Composite 2", "Composite 3".
+func uniqueNames(_ names: [String]) -> [String] {
+    var used = Set<String>()
+    let given = Set(names)
+    return names.map { name in
+        if used.insert(name).inserted { return name }
+        var number = 2
+        while given.contains("\(name) \(number)") || used.contains("\(name) \(number)") { number += 1 }
+        used.insert("\(name) \(number)")
+        return "\(name) \(number)"
     }
 }

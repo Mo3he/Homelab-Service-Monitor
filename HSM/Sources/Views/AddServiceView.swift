@@ -19,6 +19,9 @@ struct AddServiceView: View {
     @State private var customIcon: String
     @State private var showIconPicker = false
     @State private var showValidationError = false
+    @State private var testTask: Task<Void, Never>?
+    @State private var testLines: [ConnectionTest.Line] = []
+    @State private var testedInput: [String]?
     /// Set when the form is a page inside the "Add Service" sheet, which has its own back button.
     private let closeSheet: (() -> Void)?
     private enum AddressField { case name, group, first, second, port, secondPort, path, slow }
@@ -93,7 +96,7 @@ struct AddServiceView: View {
     /// The effective service type: locked to presetType when adding, otherwise auto-detected from name.
     private var effectiveType: ServiceType {
         if let preset = presetType { return preset }
-        if let existing { return existing.serviceType }
+        if let existing, existing.serviceType != .generic { return existing.serviceType }
         return ServiceType.detect(from: name)
     }
 
@@ -108,13 +111,20 @@ struct AddServiceView: View {
     }
 
     private var form: some View {
-        Form {
-            if isCloudService {
-                cloudServiceForm
-            } else {
-                selfHostedForm
+        ScrollViewReader { scroll in
+            Form {
+                if isCloudService {
+                    cloudServiceForm
+                } else {
+                    selfHostedForm
+                }
+            }
+            .onChange(of: testLines) { _, lines in
+                // The result can be below the edge of the screen.
+                if let last = lines.last { withAnimation { scroll.scrollTo(last.id, anchor: .center) } }
             }
         }
+        .onDisappear { testTask?.cancel() }
         .onChange(of: addressField) { old, _ in
             if old == .first { splitHost() }
             if old == .second { splitSecondHost() }
@@ -195,6 +205,8 @@ struct AddServiceView: View {
                 Text(hint)
             }
         }
+
+        testSection
 
         Section {
             Picker("Refresh interval", selection: $checkInterval) {
@@ -283,6 +295,8 @@ struct AddServiceView: View {
                 username = ""
                 password = ""
             }
+
+        testSection
 
         Section {
             // TCP-only services don't have an HTTP path concept; only show the field
@@ -501,6 +515,57 @@ struct AddServiceView: View {
         if parts.host != failoverHost { failoverHost = parts.host }
     }
 
+    // MARK: - Test connection
+
+    /// Everything a test depends on. A result is only shown as long as this stays the same.
+    private var testInput: [String] {
+        [host, port, scheme.rawValue, apiKey, username, password, customPingPath, latencyDegradedMs,
+         "\(allowSelfSignedCert)", failoverHost, failoverPort, failoverScheme?.rawValue ?? "", "\(failoverAllowSelfSignedCert)"]
+    }
+
+    private var testSection: some View {
+        Section {
+            Button(action: test) {
+                HStack {
+                    Text("Test Connection")
+                    Spacer()
+                    if isTesting { ProgressView() }
+                }
+            }
+            .buttonStyle(.wholeRow)
+            .foregroundStyle(isValid && !isTesting ? Color.accentColor : Color.secondary)
+            .disabled(!isValid || isTesting)
+            if testedInput == testInput {
+                ForEach(testLines) { line in
+                    Label {
+                        Text(line.text)
+                    } icon: {
+                        Image(systemName: line.kind == .good ? "checkmark.circle.fill" : line.kind == .bad ? "xmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(line.kind == .good ? Color.green : line.kind == .bad ? .red : .orange)
+                    }
+                    .font(.subheadline)
+                }
+            }
+        }
+    }
+
+    private var isTesting: Bool { testTask != nil }
+
+    private func test() {
+        guard let service = draft() else { showValidationError = true; return }
+        addressField = nil
+        testLines = []
+        let input = testInput
+        testTask = Task {
+            let lines = await ConnectionTest.run(service)
+            testTask = nil
+            guard !Task.isCancelled else { return }
+            testedInput = input
+            testLines = lines
+            UIAccessibility.post(notification: .announcement, argument: lines.map(\.text).joined(separator: " "))
+        }
+    }
+
     // MARK: - Submit
 
     private func close() {
@@ -508,10 +573,17 @@ struct AddServiceView: View {
     }
 
     private func submit() {
+        guard let service = draft() else { showValidationError = true; return }
+        onSave(service)
+        close()
+    }
+
+    /// The service as it is typed in, or nil when something is missing.
+    private func draft() -> Service? {
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
 
         if isCloudService {
-            guard !trimmedName.isEmpty else { showValidationError = true; return }
+            guard !trimmedName.isEmpty else { return nil }
             // Cloud services get a hardcoded host; port is irrelevant but must be valid.
             let cloudHost = effectiveType.cloudServiceHost ?? "0.0.0.0"
             var service = Service(
@@ -531,21 +603,17 @@ struct AddServiceView: View {
             service.checkInterval        = checkInterval > 0 ? checkInterval : nil
             service.notificationsEnabled = notificationsEnabled
             service.customIcon           = customIcon != effectiveType.icon ? customIcon : nil
-            onSave(service)
-            close()
-            return
+            return service
         }
 
         splitHost()   // the field may still have the focus
         splitSecondHost()
         guard let portInt = Int(port), portInt > 0, portInt <= 65535 else {
-            showValidationError = true
-            return
+            return nil
         }
         let secondPort = failoverPort.isEmpty ? portInt : Int(failoverPort) ?? 0
         guard !hasSecondAddress || (1...65535).contains(secondPort) else {
-            showValidationError = true
-            return
+            return nil
         }
         var service = Service(
             id: existing?.id ?? UUID(),
@@ -558,6 +626,7 @@ struct AddServiceView: View {
             username: username.isEmpty ? nil : username.trimmingCharacters(in: .whitespaces),
             password: password.isEmpty ? nil : password
         )
+        service.serviceType    = effectiveType   // not guessed from the name: "Downloads" may be qBittorrent
         service.status         = existing?.status ?? .unknown
         service.latencyMs      = existing?.latencyMs
         service.lastChecked    = existing?.lastChecked
@@ -580,8 +649,7 @@ struct AddServiceView: View {
         service.homeNetworkOnly = homeNetworkOnly
         let trimmedSubnet    = homeNetwork.trimmingCharacters(in: .whitespaces)
         service.homeNetwork  = trimmedSubnet.isEmpty ? nil : trimmedSubnet
-        onSave(service)
-        close()
+        return service
     }
 }
 

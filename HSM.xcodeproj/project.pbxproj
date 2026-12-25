@@ -86,6 +86,8 @@
 		CB5D1890B8B70457F13E98C5 /* TraefikIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75C97C94A8D5EBC4222970A1 /* TraefikIntegration.swift */; };
 		CFFBCEF1269994D9B44BF472 /* PaperlessIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = E36DD2502CEA51B4089E35F5 /* PaperlessIntegration.swift */; };
 		D3C430BF7D74D83E19B6C1E7 /* BackgroundRefreshCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E94DB944116FD002106F773 /* BackgroundRefreshCoordinator.swift */; };
+		5EA4ADD2E55000000000C001 /* ServiceChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000C002 /* ServiceChecker.swift */; };
+		5EA4ADD2E55000000000D001 /* ConnectionTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000D002 /* ConnectionTest.swift */; };
 		D5C30171BFADB98D31551E66 /* VaultwardenIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEB01B702FC2B956DB18D987 /* VaultwardenIntegration.swift */; };
 		DB3133810234E33E07845773 /* ServiceMetric.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59451E5ADC3FB571105756E7 /* ServiceMetric.swift */; };
 		DB43354ABF5AD21904478667 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8CD34762493490B382D52928 /* Assets.xcassets */; };
@@ -164,6 +166,8 @@
 		6583437AB2804D670724CD4B /* ServiceIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceIntegration.swift; sourceTree = "<group>"; };
 		659C5CAFF6CB19F1A42133D1 /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelper.swift; sourceTree = "<group>"; };
 		6E94DB944116FD002106F773 /* BackgroundRefreshCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRefreshCoordinator.swift; sourceTree = "<group>"; };
+		5EA4ADD2E55000000000C002 /* ServiceChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceChecker.swift; sourceTree = "<group>"; };
+		5EA4ADD2E55000000000D002 /* ConnectionTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionTest.swift; sourceTree = "<group>"; };
 		70A84003E79311BEFC6C5369 /* ServiceRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceRowView.swift; sourceTree = "<group>"; };
 		7A9A11EA00000000000000A1 /* TapArea.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapArea.swift; sourceTree = "<group>"; };
 		712288F57D4D1997108E3D78 /* UptimeReportGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UptimeReportGenerator.swift; sourceTree = "<group>"; };
@@ -322,6 +326,8 @@
 			isa = PBXGroup;
 			children = (
 				6E94DB944116FD002106F773 /* BackgroundRefreshCoordinator.swift */,
+				5EA4ADD2E55000000000C002 /* ServiceChecker.swift */,
+				5EA4ADD2E55000000000D002 /* ConnectionTest.swift */,
 				5321897F9E91F9CA3400A524 /* CloudSettingsSync.swift */,
 				5B9DC4868AD3ABBB9CF7EF86 /* DebouncedSaver.swift */,
 				24F50E05559640132FC76E56 /* InsecureTrust.swift */,
@@ -524,6 +530,8 @@
 				B0C72368F078D00F6E22A532 /* ArrIntegration.swift in Sources */,
 				C760C59C18D457030EDFC011 /* AxisCameraStationIntegration.swift in Sources */,
 				D3C430BF7D74D83E19B6C1E7 /* BackgroundRefreshCoordinator.swift in Sources */,
+				5EA4ADD2E55000000000C001 /* ServiceChecker.swift in Sources */,
+				5EA4ADD2E55000000000D001 /* ConnectionTest.swift in Sources */,
 				E5FD01242B0EF8FA35909DCE /* ClaudeIntegration.swift in Sources */,
 				AEC4A6A8C0C17AA91EEC4267 /* CloudSettingsSync.swift in Sources */,
 				B361754AE81BA073AEC483F6 /* ContentView.swift in Sources */,

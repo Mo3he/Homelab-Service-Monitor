@@ -125,8 +125,12 @@ struct HomeView: View {
             if !vm.services.isEmpty {
                 overallStatusSection
             }
+            if !vm.services.isEmpty, reorderMode == .none {
+                Section { controlsRow }
+            }
             servicesSection
         }
+        .listSectionSpacing(.compact)
         .environment(\.editMode, .constant(reorderMode != .none ? .active : .inactive))
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -195,8 +199,9 @@ struct HomeView: View {
 
     // MARK: - Status Filter
 
-    private var statusFilterPicker: some View {
-        Section {
+    /// One row for the whole list, above the groups.
+    private var controlsRow: some View {
+        HStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     filterChip(label: "All", filter: nil)
@@ -207,10 +212,36 @@ struct HomeView: View {
                         filterChip(label: "Paused", filter: .paused)
                     }
                 }
-                .padding(.horizontal, 4)
+                .padding(.trailing, 8)
             }
+            reorderMenu
         }
-        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+    }
+
+    private var reorderMenu: some View {
+        Menu {
+            Button {
+                withAnimation { reorderMode = .services }
+            } label: {
+                Label("Reorder Services", systemImage: "arrow.up.arrow.down")
+            }
+            let hasUngrouped = vm.services.contains { $0.group == nil || $0.group!.isEmpty }
+            if vm.groups.count + (hasUngrouped ? 1 : 0) >= 2 {
+                Button {
+                    withAnimation { reorderMode = .groups }
+                } label: {
+                    Label("Reorder Groups", systemImage: "folder")
+                }
+            }
+        } label: {
+            Text("Reorder")
+                .font(.subheadline)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+        }
     }
 
     private func filterChip(label: String, filter: ServiceStatus?) -> some View {
@@ -278,21 +309,6 @@ struct HomeView: View {
                 } else {
                     ContentUnavailableView.search(text: vm.searchText)
                 }
-            } header: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Services")
-                    HStack(spacing: 8) {
-                        filterChip(label: "All", filter: nil)
-                        filterChip(label: "Online", filter: .online)
-                        filterChip(label: "Degraded", filter: .degraded)
-                        filterChip(label: "Offline", filter: .offline)
-                        if vm.statusFilter == .paused || vm.health.count(.paused) > 0 {
-                            filterChip(label: "Paused", filter: .paused)
-                        }
-                        Spacer()
-                    }
-                }
-                .textCase(nil)
             }
         } else if !vm.searchText.isEmpty || vm.statusFilter != nil || vm.groups.isEmpty {
             // Search / filter active, or no groups defined: flat list under one header
@@ -399,53 +415,13 @@ struct HomeView: View {
                         Text(header)
                     }
                 }
-                if !vm.services.isEmpty {
-                    if groupKey != nil && isCollapsed {
-                        collapsedSummary(for: list)
-                    } else {
-                        HStack(spacing: 0) {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    filterChip(label: "All", filter: nil)
-                                    filterChip(label: "Online", filter: .online)
-                                    filterChip(label: "Degraded", filter: .degraded)
-                                    filterChip(label: "Offline", filter: .offline)
-                                    if vm.statusFilter == .paused || vm.health.count(.paused) > 0 {
-                                        filterChip(label: "Paused", filter: .paused)
-                                    }
-                                }
-                                .padding(.trailing, 8)
-                            }
-                            .padding(.trailing, 8)
-                            Menu {
-                                Button {
-                                    withAnimation { reorderMode = .services }
-                                } label: {
-                                    Label("Reorder Services", systemImage: "arrow.up.arrow.down")
-                                }
-                                let hasUngroupedForMenu = vm.services.contains { $0.group == nil || $0.group!.isEmpty }
-                                let totalGroupSections = vm.groups.count + (hasUngroupedForMenu ? 1 : 0)
-                                if totalGroupSections >= 2 {
-                                    Button {
-                                        withAnimation { reorderMode = .groups }
-                                    } label: {
-                                        Label("Reorder Groups", systemImage: "folder")
-                                    }
-                                }
-                            } label: {
-                                Text("Reorder")
-                                    .font(.caption)
-                                    .textCase(nil)
-                            }
-                        }
-                    }
-                }
+                if isCollapsed { collapsedSummary(for: list) }
             }
             .textCase(nil)
         }
     }
 
-    /// Compact per-status counts shown in place of the filter chips while a group's
+    /// Compact per-status counts shown while a group's
     /// section is collapsed, so collapsing doesn't throw away at-a-glance health info.
     private func collapsedSummary(for list: [Service]) -> some View {
         let counts = Dictionary(grouping: list, by: vm.effectiveStatus).mapValues(\.count)

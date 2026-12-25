@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GenericIntegration: ServiceIntegration {
     func fetchMetrics(service: Service) async throws -> [ServiceMetric] {
+        guard service.scheme.isHTTP else { return [] }   // TCP: an open port has no page to read
         // For services without a specific integration, just return HTTP status
         guard let url = service.url else { return [] }
         var request = URLRequest(url: url)

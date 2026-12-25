@@ -33,7 +33,7 @@ struct NginxProxyManagerIntegration: ServiceIntegration {
         }
 
         // Resolve a valid JWT, using the cache to avoid a round-trip every refresh cycle.
-        let cacheKey = "\(email)@\(base)"
+        let cacheKey = "\(email)@\(base)#\(password.hashValue)"   // a changed password signs in again
         let token: String
         if let cached = await NPMTokenCache.shared.token(for: cacheKey) {
             token = cached

@@ -276,7 +276,7 @@ final class NetworkDiscoveryService: ObservableObject {
         // Invalidate the scan session so its TLS session tickets are discarded.
         // This prevents the insecure-cert session from contaminating PingService
         // connections to the same hosts after the scan completes.
-        scanSession?.invalidateAndCancel()
+        scanSession?.retire()
         scanSession = nil
         isScanning = false
         scanProgress = 0
@@ -613,6 +613,7 @@ final class NetworkDiscoveryService: ObservableObject {
         guard let url = URL(string: "\(probe.scheme)://\(host):\(probe.port)\(probe.verifyPath)") else {
             return false
         }
+        guard !Task.isCancelled else { return false }
         do {
             let (data, response) = try await session.data(from: url)
             guard let http = response as? HTTPURLResponse,

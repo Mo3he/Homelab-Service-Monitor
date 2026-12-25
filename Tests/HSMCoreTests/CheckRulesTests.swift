@@ -108,4 +108,60 @@ final class CheckRulesTests: XCTestCase {
             XCTAssertFalse(HostKind.blocksPlainHTTP(host), host)
         }
     }
+
+    func testAnswersAreJudged() {
+        func status(_ code: Int?, _ ms: Double = 10, slow: Double? = nil) -> ServiceStatus {
+            CheckRule.status(httpStatusCode: code, latencyMs: ms, slowAbove: slow)
+        }
+        for code in [200, 204, 302, 401, 403] { XCTAssertEqual(status(code), .online, "\(code)") }
+        for code in [404, 500, 503] { XCTAssertEqual(status(code), .degraded, "\(code)") }
+        XCTAssertEqual(status(nil), .online, "TCP has no code")
+        XCTAssertEqual(status(200, 300, slow: 200), .degraded)
+        XCTAssertEqual(status(200, 100, slow: 200), .online)
+    }
+
+    func testFailuresOnlyCountWhenTheyAreAboutTheService() {
+        func failure(_ earlier: Int, allowed: Int = 3, interrupted: Bool = false, counts: Bool = true) -> CheckRule.Failure {
+            CheckRule.failure(isInterruption: interrupted, counts: counts, earlier: earlier, allowed: allowed)
+        }
+        XCTAssertEqual(failure(0), .notYet(1))
+        XCTAssertEqual(failure(1), .notYet(2))
+        XCTAssertEqual(failure(2), .down(3))
+        XCTAssertEqual(failure(0, allowed: 1), .down(1))
+        XCTAssertEqual(failure(5, interrupted: true), .saysNothing)
+        XCTAssertEqual(failure(5, counts: false), .saysNothing)
+    }
+
+    /// A whole outage, the way ServiceChecker puts the rules together: one change each way.
+    func testOneOutageGivesOneChangeEachWay() {
+        let id = UUID()
+        var tracker = StatusChangeTracker()
+        var shown = ServiceStatus.online, failures = 0, changes: [StatusChange] = []
+        for answers in [true, false, false, false, false, true, true] {
+            var new: ServiceStatus?
+            if answers {
+                failures = 0
+                new = CheckRule.status(httpStatusCode: 200, latencyMs: 5, slowAbove: nil)
+            } else {
+                switch CheckRule.failure(isInterruption: false, counts: true, earlier: failures, allowed: 2) {
+                case .saysNothing: break
+                case .notYet(let n): failures = n
+                case .down(let n): failures = n; new = .offline
+                }
+            }
+            if let new {
+                if let change = tracker.measured(new, for: id, known: shown) { changes.append(change) }
+                shown = new
+            }
+        }
+        XCTAssertEqual(changes.map(\.new), [.offline, .online])
+        XCTAssertEqual(changes.map(\.message), [.offline, .recovery])
+    }
+
+    // Two values with the same name stopped the app (1.1.2) once their order had been changed.
+    func testNamesOfValuesAreMadeUnique() {
+        XCTAssertEqual(uniqueNames(["CPU", "Composite", "Composite", "Composite"]), ["CPU", "Composite", "Composite 2", "Composite 3"])
+        XCTAssertEqual(uniqueNames(["A", "A", "A 2"]), ["A", "A 3", "A 2"])
+        XCTAssertEqual(uniqueNames([]), [])
+    }
 }
