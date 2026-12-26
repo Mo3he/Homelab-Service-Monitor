@@ -274,7 +274,10 @@ struct iPadRootView: View {
             } description: {
                 Text("Add a service to start monitoring your homelab and cloud APIs.")
             } actions: {
-                Button("Add Your First Service") { picker = .list }
+                Button { picker = .list } label: {
+                    Label("Add Your First Service", systemImage: "plus.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                }
                     .buttonStyle(.borderedProminent)
                 Button("Scan My Network") { picker = .scan }
             }

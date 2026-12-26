@@ -9,6 +9,7 @@ All notable changes to Homelab Service Monitor are documented here.
 - Uptime Kuma, a second address per service with its own port and scheme, and Test Connection.
 - Services at home show "Paused" while you are away.
 - The port can be left empty: 443 for HTTPS, 80 for HTTP.
+- A website with help. The app links to it in Settings and where a connection or login fails.
 ### Fixed
 - Services behind a reverse proxy: the usual port (443 or 80) is no longer sent as part of the host name. qBittorrent refused every login because of it.
 - Several names behind one reverse proxy: each host now has its own connections. Home Assistant could show HTTP 421 before.

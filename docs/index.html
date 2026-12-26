@@ -127,7 +127,7 @@
   </div>
   <div class="qa">
     <details open><summary>How do I add a service?</summary><div><p>Tap the plus button and choose your service. Enter its address and login, then tap Test Connection before you add it. You can also tap Scan to look for services on your network.</p></div></details>
-    <details><summary>My login doesn't work</summary><div><p>Tap Test Connection in the form. It shows which step fails. Then check these:</p><ul><li>Some services want an API key or token instead of your password. The form says which one.</li><li>Choose HTTPS if the service uses it, and check the port.</li><li>If you use a reverse proxy, try the local IP address too. If that works, the cause is in the proxy.</li></ul></div></details>
+    <details id="connection"><summary>A service can't be reached, or my login doesn't work</summary><div><p>Edit the service and tap Test Connection. It shows which step fails. Then check these:</p><ul><li>Open the address in Safari on the same device. If that doesn't work either, check the address, the server and your VPN.</li><li>Some services want an API key or token instead of your password. The form says which one.</li><li>Choose HTTPS if the service uses it, and check the port.</li><li>If you use a reverse proxy, try the local IP address too. If that works, the cause is in the proxy.</li></ul></div></details>
     <details><summary>Everything at home shows as paused</summary><div><p>The app thinks you're not on your home network. On a VPN, tap Check again. On Wi-Fi at home, allow the app to use the local network in the iPhone's Settings, under Privacy &amp; Security, Local Network.</p></div></details>
     <details><summary>My server has a self-signed certificate</summary><div><p>Turn on Allow self-signed certificate for that service. It is off by default and only counts for that one service.</p></div></details>
     <details><summary>Alerts come late or not at all</summary><div><p>Check that notifications are allowed, for the app and for the service. With the app closed, iOS decides when it may check, so an alert can come later than the outage.</p></div></details>
@@ -162,5 +162,9 @@
   <p>The product names on this page belong to their owners. This app is not made or endorsed by them.</p>
 </footer>
 
+<script>
+{ const open = () => { const d = document.getElementById(location.hash.slice(1)); if (d && d.tagName === 'DETAILS') { d.open = true; d.scrollIntoView(); } };
+  addEventListener('hashchange', open); open(); }
+</script>
 </body>
 </html>

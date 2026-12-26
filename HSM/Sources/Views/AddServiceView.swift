@@ -547,6 +547,10 @@ struct AddServiceView: View {
                     }
                     .font(.subheadline)
                 }
+                if testLines.contains(where: { $0.kind != .good }) {
+                    WebLink("Get Help", icon: "questionmark.circle", url: Website.connectionHelp)
+                        .font(.subheadline)
+                }
             }
         }
     }

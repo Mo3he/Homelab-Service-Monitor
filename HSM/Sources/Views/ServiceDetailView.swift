@@ -126,6 +126,10 @@ struct ServiceDetailContent: View {
                     .font(.subheadline)
                     .foregroundStyle(.orange)
             }
+            if effectiveStatus == .offline || effectiveStatus == .degraded {
+                WebLink("Get Help", icon: "questionmark.circle", url: Website.connectionHelp)
+                    .font(.subheadline)
+            }
 
             // A plain web service has it among its values already.
             if !service.serviceType.isCloudService, !visibleMetrics.contains(where: { $0.label == "HTTP Status" }), let code = live.liveData[serviceID]?.httpStatusCode ?? service.httpStatusCode {

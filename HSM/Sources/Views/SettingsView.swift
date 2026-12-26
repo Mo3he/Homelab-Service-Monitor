@@ -227,42 +227,11 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
-                    Link(destination: feedbackURL) {
-                        HStack {
-                            Label("Send Feedback", systemImage: "envelope")
-                            Spacer()
-                            Image(systemName: "arrow.up.right.square")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Link(destination: URL(string: "https://mo3he.github.io/hsm-privacy/")!) {
-                        HStack {
-                            Label("Privacy Policy", systemImage: "hand.raised.fill")
-                            Spacer()
-                            Image(systemName: "arrow.up.right.square")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Link(destination: URL(string: "https://apps.apple.com/app/id6765596012?action=write-review")!) {
-                        HStack {
-                            Label("Rate HSM", systemImage: "star.fill")
-                            Spacer()
-                            Image(systemName: "arrow.up.right.square")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Link(destination: URL(string: "https://www.buymeacoffee.com/mo3he")!) {
-                        HStack {
-                            Label("Buy Me a Coffee", systemImage: "cup.and.saucer.fill")
-                            Spacer()
-                            Image(systemName: "arrow.up.right.square")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    WebLink("Help and Website", icon: "questionmark.circle", url: Website.home)
+                    WebLink("Send Feedback", icon: "envelope", url: feedbackURL)
+                    WebLink("Privacy Policy", icon: "hand.raised.fill", url: Website.privacy)
+                    WebLink("Rate HSM", icon: "star.fill", url: URL(string: "https://apps.apple.com/app/id6765596012?action=write-review")!)
+                    WebLink("Buy Me a Coffee", icon: "cup.and.saucer.fill", url: URL(string: "https://www.buymeacoffee.com/mo3he")!)
                 }
             }
             .navigationTitle("Settings")
@@ -328,6 +297,39 @@ struct SettingsView: View {
             Text("Network")
         } footer: {
             Text("Local refreshes are automatically paused when your services can't be reached on the current network.")
+        }
+    }
+}
+
+/// The pages of the app's website. They come from `docs` in this repository.
+enum Website {
+    static let home = URL(string: "https://mo3he.github.io/Homelab-Service-Monitor/")!
+    static let privacy = URL(string: "https://mo3he.github.io/Homelab-Service-Monitor/privacy")!
+    /// The answer about addresses and logins, already opened.
+    static let connectionHelp = URL(string: "https://mo3he.github.io/Homelab-Service-Monitor/#connection")!
+}
+
+/// A row that opens a page outside the app.
+struct WebLink: View {
+    let title: LocalizedStringKey
+    let icon: String
+    let url: URL
+
+    init(_ title: LocalizedStringKey, icon: String, url: URL) {
+        self.title = title
+        self.icon = icon
+        self.url = url
+    }
+
+    var body: some View {
+        Link(destination: url) {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+                Image(systemName: "arrow.up.right.square")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }
