@@ -28,10 +28,10 @@ struct ContentView: View {
         Group {
             if let demo = DemoNavigator.current, demo != .home {
                 DemoNavigator.view(for: demo, vm: vm)
-            } else if sizeClass == .regular {
-                iPadRootView()
             } else {
-                iPhoneRootView()
+                SettledLayout(isWide: sizeClass == .regular) { isWide in
+                    if isWide { iPadRootView() } else { iPhoneRootView() }
+                }
             }
         }
         .disabled(isLocked)   // also the menu and keyboard shortcuts
@@ -171,7 +171,7 @@ private struct RatingQuestion: ViewModifier {
             save(rule)
 
             try? await Task.sleep(for: .seconds(6))
-            guard !Task.isCancelled, LiveDataStore.shared.firstCheckDone, !isBusy else { return }
+            guard !Task.isCancelled, LiveDataStore.shared.firstCheckDone, !OpenSheet.exists else { return }
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
             let health = vm.health
             guard rule.mayAsk(version: version, services: vm.services.count,
@@ -181,13 +181,42 @@ private struct RatingQuestion: ViewModifier {
         }
     }
 
+    private func save(_ rule: RatingRule) { stored = (try? JSONEncoder().encode(rule)) ?? stored }
+}
+
+// MARK: - Layout changes
+
+@MainActor
+private enum OpenSheet {
     /// A form or another sheet is open.
-    private var isBusy: Bool {
+    static var exists: Bool {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .contains { $0.keyWindow?.rootViewController?.presentedViewController != nil }
     }
+}
 
-    private func save(_ rule: RatingRule) { stored = (try? JSONEncoder().encode(rule)) ?? stored }
+/// Folding a phone or resizing a window can ask for the other layout. Swapping it closes every sheet
+/// it has opened, with all that was typed. So wait until the sheet is closed.
+struct SettledLayout<Content: View>: View {
+    private let isWide: Bool
+    private let content: (Bool) -> Content
+    @State private var shown: Bool
+
+    init(isWide: Bool, @ViewBuilder content: @escaping (Bool) -> Content) {
+        self.isWide = isWide
+        self.content = content
+        _shown = State(initialValue: isWide)
+    }
+
+    var body: some View {
+        content(shown)
+            .task(id: isWide) {
+                while shown != isWide, OpenSheet.exists {
+                    do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                }
+                if !Task.isCancelled { shown = isWide }
+            }
+    }
 }
 
 // MARK: - App lock overlay

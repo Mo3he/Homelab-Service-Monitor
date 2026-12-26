@@ -14,6 +14,9 @@ All notable changes to Homelab Service Monitor are documented here.
 - Several names behind one reverse proxy: each host now has its own connections. Home Assistant could show HTTP 421 before.
 - Settings shows a VPN that carries only the home addresses.
 - Missing and repeated alerts, sign-in for qBittorrent 5.3 and Jellyfin 12, and missed taps when adding a service.
+- An open form stays open, with what you typed, when the window is resized or a phone is folded.
+- The welcome screens scroll in a short window instead of running under the buttons.
+- The icon picker uses the whole width of a wide window.
 
 ## [1.1.3] - 2026-08-24 (not released, part of 1.2.0)
 ### Fixed

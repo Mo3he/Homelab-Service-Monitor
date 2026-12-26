@@ -59,7 +59,7 @@ struct IconPickerView: View {
         return Self.icons.filter { $0.localizedCaseInsensitiveContains(searchText) }
     }
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 5)
+    private let columns = [GridItem(.adaptive(minimum: 56), spacing: 12)]
 
     var body: some View {
         NavigationStack {

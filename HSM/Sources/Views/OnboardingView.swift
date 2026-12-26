@@ -44,8 +44,10 @@ struct OnboardingView: View {
         ),
     ]
 
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
     var body: some View {
-        ZStack(alignment: .bottom) {
+        VStack(spacing: 0) {
             TabView(selection: $page) {
                 ForEach(Array(pages.enumerated()), id: \.offset) { idx, p in
                     pageView(p).tag(idx)
@@ -101,14 +103,27 @@ struct OnboardingView: View {
                     .padding(.horizontal, 32)
                 }
             }
-            .padding(.bottom, 48)
+            .frame(maxWidth: 520)
+            .padding(.top, 12)
+            .padding(.bottom, verticalSizeClass == .compact ? 16 : 48)
         }
-        .ignoresSafeArea(edges: .top)
     }
 
     private func pageView(_ p: (icon: String, color: Color, title: String, body: String)) -> some View {
+        GeometryReader { geometry in
+            // Scrolls when the window is short or the text is large.
+            ScrollView {
+                pageContent(p)
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func pageContent(_ p: (icon: String, color: Color, title: String, body: String)) -> some View {
         VStack(spacing: 28) {
-            Spacer()
+            Spacer(minLength: 0)
 
             ZStack {
                 Circle()
@@ -131,8 +146,8 @@ struct OnboardingView: View {
                     .padding(.horizontal, 32)
             }
 
-            Spacer()
-            Spacer()
+            Spacer(minLength: 0)
+            Spacer(minLength: 0)
         }
     }
 }

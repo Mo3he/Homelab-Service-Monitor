@@ -19,26 +19,11 @@ struct iPadRootView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if geometry.size.width >= 1500 {
-                NavigationSplitView(columnVisibility: $columnVisibility) {
-                    sidebar
-                } content: {
-                    detailPanel
-                } detail: {
-                    eventLogPanel
-                }
-            } else {
-                // Three columns squeeze the list and the service unless the window is very wide.
-                NavigationSplitView(columnVisibility: $columnVisibility) {
-                    sidebar
-                        .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 400)
-                } detail: {
-                    detailPanel
-                }
-                .navigationSplitViewStyle(.balanced)
+            SettledLayout(isWide: geometry.size.width >= 1500) { hasLogColumn in
+                columns(withLog: hasLogColumn)
+                    .onChange(of: hasLogColumn, initial: true) { _, new in logHasColumn = new }
             }
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width >= 1500 } action: { logHasColumn = $0 }
         .focusedSceneValue(\.newService, isEnabled ? { picker = .list } : nil)
         .sheet(isPresented: $showLog) {
             EventLogView(vm: vm) { showLog = false }
@@ -74,6 +59,28 @@ struct iPadRootView: View {
                 scene.title = " "
             }
             #endif
+        }
+    }
+
+    @ViewBuilder
+    private func columns(withLog: Bool) -> some View {
+        if withLog {
+            NavigationSplitView(columnVisibility: $columnVisibility) {
+                sidebar
+            } content: {
+                detailPanel
+            } detail: {
+                eventLogPanel
+            }
+        } else {
+            // Three columns squeeze the list and the service unless the window is very wide.
+            NavigationSplitView(columnVisibility: $columnVisibility) {
+                sidebar
+                    .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 400)
+            } detail: {
+                detailPanel
+            }
+            .navigationSplitViewStyle(.balanced)
         }
     }
 
