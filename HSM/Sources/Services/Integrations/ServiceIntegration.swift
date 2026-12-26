@@ -149,31 +149,65 @@ extension URLSession {
     }
 }
 
-/// Single ephemeral URLSession shared by all integrations. Mirrors the configuration
+/// Gives every host connections of its own. In one URLSession iOS sends requests for several names
+/// over the same HTTP/2 connection when they share an address and a wildcard certificate, as behind
+/// a reverse proxy. A proxy that offers HTTP/2 for only some of the names answers the others with
+/// "421 Misdirected Request".
+final class HostSessions: @unchecked Sendable {
+    private let configuration: URLSessionConfiguration
+    private let trust: InsecureTrustRegistry
+    private let lock = NSLock()
+    private var sessions: [String: URLSession] = [:]
+
+    init(_ configuration: URLSessionConfiguration, _ trust: InsecureTrustRegistry) {
+        self.configuration = configuration
+        self.trust = trust
+    }
+
+    func session(for url: URL?) -> URLSession {
+        let host = url?.host?.lowercased() ?? ""
+        return lock.withLock {
+            if let known = sessions[host] { return known }
+            let new = URLSession(configuration: configuration, delegate: trust, delegateQueue: nil)
+            sessions[host] = new
+            return new
+        }
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try await session(for: request.url).data(for: request)
+    }
+
+    /// Later requests get new connections, running ones may finish.
+    func reset() { takeAll().forEach { $0.retire() } }
+
+    /// Ends everything at once, for sessions that are no longer needed.
+    func close() { takeAll().forEach { $0.invalidateAndCancel() } }
+
+    private func takeAll() -> [URLSession] {
+        lock.withLock {
+            defer { sessions = [:] }
+            return Array(sessions.values)
+        }
+    }
+}
+
+/// The connections shared by all integrations. Mirrors the configuration
 /// PingService uses so transport behavior (timeouts, redirects, no caching) is consistent.
 enum IntegrationHTTP {
-    private static var _session: URLSession = IntegrationHTTP.makeSession()
-    private static let lock = NSLock()
-    static var session: URLSession { testSession ?? lock.withLock { _session } }
+    private static let shared = makeSessions()
+    static var session: HostSessions { testSession ?? shared }
     /// Used by "Test Connection" instead of the shared one, see ConnectionTest.
-    @TaskLocal static var testSession: URLSession?
+    @TaskLocal static var testSession: HostSessions?
 
-    static func makeSession(_ trust: InsecureTrustRegistry = .shared) -> URLSession {
+    static func makeSessions(_ trust: InsecureTrustRegistry = .shared) -> HostSessions {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 8
         config.timeoutIntervalForResource = 12
-        return URLSession(configuration: config,
-                          delegate: trust,
-                          delegateQueue: nil)
+        return HostSessions(config, trust)
     }
 
-    /// Discards cached TLS sessions and creates a fresh one. Called alongside
+    /// Discards cached TLS sessions and creates fresh ones. Called alongside
     /// PingService.resetSessions() when cert-trust settings change.
-    static func resetSession() {
-        let old = lock.withLock {
-            defer { _session = makeSession() }
-            return _session
-        }
-        old.retire()
-    }
+    static func resetSession() { shared.reset() }
 }

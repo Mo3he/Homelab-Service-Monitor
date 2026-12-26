@@ -103,7 +103,7 @@ struct HomeAssistantIntegration: ServiceIntegration {
             .replacingOccurrences(of: "http://", with: "")
         guard let url = URL(string: "\(wsScheme)://\(stripped)/api/websocket") else { return nil }
 
-        let ws = IntegrationHTTP.session.webSocketTask(with: url)
+        let ws = IntegrationHTTP.session.session(for: url).webSocketTask(with: url)
         ws.resume()
 
         do {

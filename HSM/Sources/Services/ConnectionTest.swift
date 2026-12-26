@@ -19,8 +19,8 @@ enum ConnectionTest {
         service.id = UUID()
 
         let trust = InsecureTrustRegistry(for: service)
-        let session = IntegrationHTTP.makeSession(trust)
-        defer { session.invalidateAndCancel() }
+        let session = IntegrationHTTP.makeSessions(trust)
+        defer { session.close() }
 
         if service.serviceType.isCloudService {
             return await IntegrationHTTP.$testSession.withValue(session) { await data(of: service) }

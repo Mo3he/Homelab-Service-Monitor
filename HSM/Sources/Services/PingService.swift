@@ -10,27 +10,25 @@ struct CheckResult {
 
 actor PingService {
     static let shared = PingService()
-    private let trust: InsecureTrustRegistry
-    private var session: URLSession
+    private let sessions: HostSessions
 
     // Separate session for failover attempts so timed-out primary connections
     // cannot contaminate the failover's connection pool.
-    private var failoverSession: URLSession
+    private let failoverSessions: HostSessions
 
     /// `trust` differs only for "Test Connection".
     init(trust: InsecureTrustRegistry = .shared) {
-        self.trust = trust
-        session = Self.makeSession(trust)
-        failoverSession = Self.makeSession(trust)
+        sessions = Self.makeSessions(trust)
+        failoverSessions = Self.makeSessions(trust)
     }
 
     /// Ends the sessions of an instance that is no longer needed.
     func close() {
-        session.invalidateAndCancel()
-        failoverSession.invalidateAndCancel()
+        sessions.close()
+        failoverSessions.close()
     }
 
-    private static func makeSession(_ trust: InsecureTrustRegistry) -> URLSession {
+    private static func makeSessions(_ trust: InsecureTrustRegistry) -> HostSessions {
         let config = URLSessionConfiguration.ephemeral
         // Per-check budgets are set via request.timeoutInterval (user setting, 1-60s).
         // The session-level values must not undercut them: timeoutIntervalForResource
@@ -39,25 +37,21 @@ actor PingService {
         // fail at the session cap.
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 60
-        return URLSession(configuration: config,
-                          delegate: trust,
-                          delegateQueue: nil)
+        return HostSessions(config, trust)
     }
 
     /// Discards the current TLS sessions and creates fresh ones.
     /// Called whenever the cert-trust settings change so iOS cannot resume a
     /// previously-trusted TLS session and bypass the auth challenge.
     func resetSessions() {
-        session.retire()
-        failoverSession.retire()
-        session = PingService.makeSession(trust)
-        failoverSession = PingService.makeSession(trust)
+        sessions.reset()
+        failoverSessions.reset()
     }
 
     func check(_ service: Service, timeout: Double = 5) async throws -> CheckResult {
         AppLogger.ping.debug("Checking \(service.name, privacy: .public) (\(service.host, privacy: .public))")
         do {
-            let result = try await doCheck(service, using: session, timeout: timeout)
+            let result = try await doCheck(service, using: sessions, timeout: timeout)
             AppLogger.ping.info("\(service.name, privacy: .public) OK — \(Int(result.latencyMs))ms HTTP \(result.httpStatusCode.map(String.init) ?? "n/a", privacy: .public)")
             return result
         } catch {
@@ -66,26 +60,26 @@ actor PingService {
                 throw error
             }
             AppLogger.ping.info("\(service.name, privacy: .public) primary failed, trying second address")
-            var result = try await doCheck(alt, using: failoverSession, timeout: timeout)
+            var result = try await doCheck(alt, using: failoverSessions, timeout: timeout)
             result.usedFailover = true
             AppLogger.ping.info("\(service.name, privacy: .public) OK via failover — \(Int(result.latencyMs))ms HTTP \(result.httpStatusCode.map(String.init) ?? "n/a", privacy: .public)")
             return result
         }
     }
 
-    private func doCheck(_ service: Service, using session: URLSession, timeout: Double) async throws -> CheckResult {
+    private func doCheck(_ service: Service, using sessions: HostSessions, timeout: Double) async throws -> CheckResult {
         if service.serviceType.prefersTCPPing || !service.scheme.isHTTP {
             AppLogger.ping.debug("\(service.name, privacy: .public) using TCP check")
             let ms = try await tcpCheck(host: service.host, port: service.port, timeout: timeout)
             return CheckResult(latencyMs: ms, httpStatusCode: nil)
         }
         AppLogger.ping.debug("\(service.name, privacy: .public) using HTTP check")
-        return try await httpCheck(service, using: session, timeout: timeout)
+        return try await httpCheck(service, using: sessions, timeout: timeout)
     }
 
     // MARK: - HTTP
 
-    private func httpCheck(_ service: Service, using session: URLSession, timeout: Double) async throws -> CheckResult {
+    private func httpCheck(_ service: Service, using sessions: HostSessions, timeout: Double) async throws -> CheckResult {
         guard let url = service.pingURL else { throw CheckError.invalidURL }
         let totalBudget: TimeInterval = timeout
         let start = Date()
@@ -94,7 +88,7 @@ actor PingService {
         request.httpMethod = "HEAD"
         request.timeoutInterval = totalBudget
 
-        let (_, headResponse) = try await session.data(for: request)
+        let (_, headResponse) = try await sessions.data(for: request)
         let headCode = (headResponse as? HTTPURLResponse)?.statusCode
 
         // Some servers (e.g. Home Assistant) reject HEAD with 405 — retry with GET, but
@@ -109,7 +103,7 @@ actor PingService {
             var getReq = URLRequest(url: url)
             getReq.httpMethod = "GET"
             getReq.timeoutInterval = remaining
-            let (_, getResponse) = try await session.data(for: getReq)
+            let (_, getResponse) = try await sessions.data(for: getReq)
             let ms = Date().timeIntervalSince(start) * 1000
             let code = (getResponse as? HTTPURLResponse)?.statusCode
             return CheckResult(latencyMs: ms, httpStatusCode: code)
