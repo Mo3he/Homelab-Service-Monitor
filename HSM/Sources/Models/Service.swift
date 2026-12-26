@@ -143,12 +143,10 @@ struct Service: Identifiable, Codable, Hashable {
         return url
     }
 
-    var displayURL: String {
-        "\(scheme.rawValue)://\(host):\(port)"
-    }
+    var displayURL: String { baseURL }
 
     /// Label shown in row subtitles. GitHub shows the repo path (owner/repo) when configured;
-    /// everything else shows the full URL with port.
+    /// everything else shows the address, with the port when it is not the usual one.
     var friendlyDisplayURL: String {
         if serviceType == .github,
            let repo = username?.trimmingCharacters(in: .whitespaces),

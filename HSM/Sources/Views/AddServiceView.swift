@@ -241,9 +241,6 @@ struct AddServiceView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .onChange(of: scheme) { _, new in
-                if port.isEmpty && new.defaultPort > 0 { port = String(new.defaultPort) }
-            }
 
             LabeledContent("Host") {
                 TextField("Name or IP address", text: $host)
@@ -259,7 +256,7 @@ struct AddServiceView: View {
             .modifier(TapToEdit { addressField = .first })
 
             LabeledContent("Port") {
-                TextField("Port", text: $port)
+                TextField("Port", text: $port, prompt: Text(usualPort(of: scheme)))
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
                     .focused($addressField, equals: .port)
@@ -341,7 +338,7 @@ struct AddServiceView: View {
                 .modifier(TapToEdit { addressField = .second })
             if hasSecondAddress {
                 LabeledContent("Port") {
-                    TextField(port.isEmpty ? "Port" : port, text: $failoverPort)
+                    TextField("Port", text: $failoverPort, prompt: Text(port.isEmpty ? usualPort(of: secondScheme) : port))
                         .keyboardType(.numberPad)
                         .multilineTextAlignment(.trailing)
                         .focused($addressField, equals: .secondPort)
@@ -490,7 +487,12 @@ struct AddServiceView: View {
         guard !n.isEmpty else { return false }
         if isCloudService { return true }
         return !host.trimmingCharacters(in: .whitespaces).isEmpty
-            && (Int(port) != nil || HostParts(host).port != nil)
+            && (Int(port) != nil || HostParts(host).port != nil || (port.isEmpty && scheme.defaultPort > 0))
+    }
+
+    /// What an empty port field stands for. TCP has no usual port.
+    private func usualPort(of scheme: ServiceScheme) -> String {
+        scheme.defaultPort > 0 ? String(scheme.defaultPort) : "Port"
     }
 
     private var hasSecondAddress: Bool { !failoverHost.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -608,10 +610,11 @@ struct AddServiceView: View {
 
         splitHost()   // the field may still have the focus
         splitSecondHost()
-        guard let portInt = Int(port), portInt > 0, portInt <= 65535 else {
+        let portInt = port.isEmpty ? scheme.defaultPort : Int(port) ?? 0
+        guard (1...65535).contains(portInt) else {
             return nil
         }
-        let secondPort = failoverPort.isEmpty ? portInt : Int(failoverPort) ?? 0
+        let secondPort = failoverPort.isEmpty ? (port.isEmpty ? secondScheme.defaultPort : portInt) : Int(failoverPort) ?? 0
         guard !hasSecondAddress || (1...65535).contains(secondPort) else {
             return nil
         }

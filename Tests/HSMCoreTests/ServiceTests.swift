@@ -33,6 +33,7 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(copy, service)
         XCTAssertEqual(copy.atSecondAddress?.url?.absoluteString, "https://jellyfin.example")
         XCTAssertEqual(copy.displayURL, "http://192.168.1.10:8096")
+        XCTAssertEqual(copy.failoverDisplayURL, "https://jellyfin.example")
     }
 
     func testBadNewValuesDoNotBreakTheService() throws {
@@ -51,7 +52,8 @@ final class ServiceTests: XCTestCase {
         remote.name = "Renamed"
         let merged = remote.keepingNewerFields(of: local)
         XCTAssertEqual(merged.name, "Renamed")
-        XCTAssertEqual(merged.atSecondAddress?.displayURL, "https://b.example:443")
+        XCTAssertEqual(merged.atSecondAddress?.displayURL, "https://b.example")
+        XCTAssertEqual(merged.atSecondAddress?.port, 443)
         XCTAssertEqual(merged.homeNetworkOnly, true)
     }
 
