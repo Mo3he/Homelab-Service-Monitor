@@ -173,6 +173,17 @@ enum JellyfinAuth {
     }
 }
 
+/// Reads a `Link` header, with which GitHub tells how many pages there are. With one entry per
+/// page that is the number of entries.
+enum PageLinks {
+    /// nil when there is only one page.
+    static func lastPage(in header: String?) -> Int? {
+        guard let link = header?.components(separatedBy: ",").first(where: { $0.contains("rel=\"last\"") }),
+              let start = link.range(of: "[?&]page=", options: .regularExpression) else { return nil }
+        return Int(link[start.upperBound...].prefix(while: \.isNumber))
+    }
+}
+
 /// Redirects can lose a login, or carry it somewhere else.
 enum Redirect {
     /// True for a redirect from HTTPS to anything else. It must not be followed: the key or

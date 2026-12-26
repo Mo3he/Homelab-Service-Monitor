@@ -360,6 +360,13 @@ enum ServiceScheme: String, Codable, CaseIterable {
         }
     }
 
+    /// The start of a web address, without the port when it is the usual one, as browsers do.
+    /// The port would end up in the Host header, and a server behind a proxy can refuse that:
+    /// qBittorrent answers 401 to "Host: name:443" when it listens on another port itself.
+    func address(host: String, port: Int) -> String {
+        port == defaultPort ? "\(rawValue)://\(host)" : "\(rawValue)://\(host):\(port)"
+    }
+
     var label: String { rawValue.uppercased() }
     var isHTTP: Bool { self == .http || self == .https }
 }

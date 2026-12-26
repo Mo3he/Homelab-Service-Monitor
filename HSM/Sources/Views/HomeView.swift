@@ -465,6 +465,10 @@ struct HomeView: View {
             } label: {
                 Text("Add Your First Service")
                     .font(.subheadline.bold())
+                    // In a List row the default label style reserves an icon column
+                    // without drawing the symbol, which pushes the title off-center
+                    // inside the capsule. Force the inline style so both render.
+                    .labelStyle(.titleAndIcon)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)

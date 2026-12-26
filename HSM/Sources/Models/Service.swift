@@ -122,8 +122,11 @@ struct Service: Identifiable, Codable, Hashable {
     }
 
     var url: URL? {
-        URL(string: "\(scheme.rawValue)://\(host):\(port)")
+        URL(string: baseURL)
     }
+
+    /// Scheme, host and port for requests.
+    var baseURL: String { scheme.address(host: host, port: port) }
 
     /// URL used for latency measurement. Uses a lightweight path for services
     /// whose root URL is heavier (e.g. Proxmox, Nextcloud serve heavy pages at root).
@@ -132,10 +135,10 @@ struct Service: Identifiable, Codable, Hashable {
         if serviceType.prefersTCPPing { return url } // will be handled as TCP in PingService
         if let custom = customPingPath, !custom.isEmpty {
             let path = custom.hasPrefix("/") ? custom : "/\(custom)"
-            return URL(string: "\(scheme.rawValue)://\(host):\(port)\(path)")
+            return URL(string: baseURL + path)
         }
         if let path = serviceType.pingPath {
-            return URL(string: "\(scheme.rawValue)://\(host):\(port)\(path)")
+            return URL(string: baseURL + path)
         }
         return url
     }

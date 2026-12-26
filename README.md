@@ -26,7 +26,7 @@ Uptime Kuma (1.21 and newer) needs an API key from its settings. The app lists e
 ### Cloud API services
 Dedicated monitoring for cloud APIs that don't require a host or port - just an API key:
 
-- **GitHub** - repository stats (stars, forks, open issues), Actions CI status per workflow, API rate limit
+- **GitHub** - repository stats (stars, forks, open issues, open PRs), Actions CI status per workflow, API rate limit
 - **Anthropic Claude** - available models, API connectivity check
 - **GitHub Copilot** - subscription plan, suggestion/acceptance stats, API rate limit
 

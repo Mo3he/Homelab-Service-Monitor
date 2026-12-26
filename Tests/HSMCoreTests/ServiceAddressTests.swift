@@ -69,6 +69,23 @@ final class ServiceAddressTests: XCTestCase {
         XCTAssertEqual(QBittorrentLogin(statusCode: 502, setCookie: nil, body: ""), .unexpected(statusCode: 502))
     }
 
+    func testUsualPortIsLeftOut() {
+        XCTAssertEqual(ServiceScheme.https.address(host: "a.example", port: 443), "https://a.example")
+        XCTAssertEqual(ServiceScheme.http.address(host: "a.example", port: 80), "http://a.example")
+        XCTAssertEqual(ServiceScheme.https.address(host: "a.example", port: 8443), "https://a.example:8443")
+        XCTAssertEqual(ServiceScheme.http.address(host: "192.168.1.2", port: 443), "http://192.168.1.2:443")
+        XCTAssertEqual(ServiceScheme.https.address(host: "[fd00::1]", port: 443), "https://[fd00::1]")
+        XCTAssertEqual(ServiceScheme.tcp.address(host: "a.example", port: 22), "tcp://a.example:22")
+    }
+
+    func testLastPage() {
+        let link = "<https://api.github.com/repositories/1/pulls?state=open&per_page=1&page=2>; rel=\"next\", "
+            + "<https://api.github.com/repositories/1/pulls?state=open&per_page=1&page=37>; rel=\"last\""
+        XCTAssertEqual(PageLinks.lastPage(in: link), 37)
+        XCTAssertNil(PageLinks.lastPage(in: nil))
+        XCTAssertNil(PageLinks.lastPage(in: "<https://api.github.com/x?per_page=1&page=1>; rel=\"prev\""))
+    }
+
     func testRedirects() {
         func moved(_ a: String, _ b: String, _ code: Int = 200) -> Bool {
             Redirect.happened(from: URL(string: a), to: URL(string: b), statusCode: code)

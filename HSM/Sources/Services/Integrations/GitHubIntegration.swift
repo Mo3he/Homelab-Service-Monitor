@@ -106,14 +106,8 @@ struct GitHubIntegration: ServiceIntegration {
                 color: .secondary
             ))
         }
-        if let issues = repo["open_issues_count"] as? Int {
-            metrics.append(ServiceMetric(
-                label: "Open issues",
-                value: "\(issues)",
-                icon: "exclamationmark.circle",
-                color: issues > 50 ? .red : issues > 0 ? .orange : .green,
-                isAlert: issues > 50
-            ))
+        if let total = repo["open_issues_count"] as? Int {
+            metrics += await issuesAndPullRequests(total: total, path: path, headers: headers)
         }
         if let watchers = repo["subscribers_count"] as? Int {
             metrics.append(ServiceMetric(
@@ -124,6 +118,42 @@ struct GitHubIntegration: ServiceIntegration {
             ))
         }
         return metrics
+    }
+
+    /// GitHub's `open_issues_count` lumps open pull requests in with open issues. They are counted
+    /// here and not with the search API, which allows only 10 to 30 requests a minute.
+    private func issuesAndPullRequests(total: Int, path: String, headers: [String: String]) async -> [ServiceMetric] {
+        let prs = total == 0 ? 0 : await openPullRequests(path: path, headers: headers)
+        let issues = max(0, total - (prs ?? 0))
+        var metrics = [ServiceMetric(
+            // Without the number of pull requests the total is all there is, so say what it is.
+            label: prs == nil ? "Open issues and PRs" : "Open issues",
+            value: "\(issues)",
+            icon: "exclamationmark.circle",
+            color: issues > 50 ? .red : issues > 0 ? .orange : .green,
+            isAlert: issues > 50
+        )]
+        if let prs {
+            metrics.append(ServiceMetric(
+                label: "Open PRs",
+                value: "\(prs)",
+                icon: "arrow.triangle.pull",
+                color: .secondary
+            ))
+        }
+        return metrics
+    }
+
+    /// nil when GitHub does not tell, for example because the token has no access to pull requests.
+    private func openPullRequests(path: String, headers: [String: String]) async -> Int? {
+        guard let url = URL(string: "\(apiBase)/repos/\(path)/pulls?state=open&per_page=1") else { return nil }
+        var request = URLRequest(url: url)
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        guard let (data, response) = try? await IntegrationHTTP.session.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let page = try? JSONSerialization.jsonObject(with: data) as? [Any]
+        else { return nil }
+        return PageLinks.lastPage(in: http.value(forHTTPHeaderField: "Link")) ?? page.count
     }
 
     private func actionsRuns(path: String, headers: [String: String]) async -> [ServiceMetric] {

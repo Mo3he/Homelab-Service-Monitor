@@ -31,7 +31,7 @@ final class ServiceTests: XCTestCase {
         service.failoverScheme = .https
         let copy = try decode(JSONEncoder().encode(service))
         XCTAssertEqual(copy, service)
-        XCTAssertEqual(copy.atSecondAddress?.url?.absoluteString, "https://jellyfin.example:443")
+        XCTAssertEqual(copy.atSecondAddress?.url?.absoluteString, "https://jellyfin.example")
         XCTAssertEqual(copy.displayURL, "http://192.168.1.10:8096")
     }
 

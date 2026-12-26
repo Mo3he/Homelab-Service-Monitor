@@ -120,7 +120,7 @@ extension ServiceIntegration {
     }
 
     func baseURL(_ service: Service) -> String {
-        "\(service.scheme.rawValue)://\(service.host):\(service.port)"
+        service.baseURL
     }
 
     /// Reads a Retry-After header. RFC 7231 allows either delta-seconds or HTTP-date.
