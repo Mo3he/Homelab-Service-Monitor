@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Homelab Service Monitor: your homelab at a glance</title>
+<meta name="description" content="See on your iPhone or iPad if everything in your homelab is running. 32 integrations, live values, alerts and widgets. Free, no ads, no account.">
+<link rel="canonical" href="https://mo3he.github.io/Homelab-Service-Monitor/">
+<meta property="og:title" content="Homelab Service Monitor">
+<meta property="og:description" content="See if everything in your homelab is running. Free, no ads, no account.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://mo3he.github.io/Homelab-Service-Monitor/">
+<meta property="og:image" content="https://mo3he.github.io/Homelab-Service-Monitor/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="apple-itunes-app" content="app-id=6765596012">
+<meta name="theme-color" content="#e4e5ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101113" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero band">
+  <nav aria-label="Main">
+    <a class="home" href="./" aria-label="Homelab Service Monitor"><img src="assets/icon.png" width="36" height="36" alt=""><span>Homelab Service Monitor</span></a>
+    <a href="#services">Services</a>
+    <a href="#alerts">Alerts</a>
+    <a href="#help">Help</a>
+  </nav>
+  <div class="stage">
+    <div class="words">
+      <h1>Is everything at home still running?</h1>
+      <p>Homelab Service Monitor checks the services you host yourself and shows what each one has to say, from disk space to blocked queries.</p>
+      <a class="btn" href="https://apps.apple.com/app/id6765596012">
+        <svg viewBox="-1.6 0 25 25" fill="currentColor" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.42 2.2-1.12 3.02-.84.99-2.2 1.76-3.32 1.67-.14-1.1.4-2.26 1.07-3.02.77-.88 2.13-1.55 3.37-1.67zM20.9 17.09c-.6 1.38-.88 2-1.65 3.22-1.08 1.7-2.6 3.81-4.48 3.83-1.67.02-2.1-1.09-4.37-1.08-2.27.01-2.74 1.1-4.41 1.08-1.88-.02-3.32-1.93-4.4-3.62C-1.43 16.8-1.75 11.2.44 8.22c1.1-1.5 2.83-2.45 4.46-2.45 1.66 0 2.7 1.09 4.07 1.09 1.33 0 2.14-1.09 4.06-1.09 1.45 0 2.99.79 4.08 2.15-3.59 1.97-3.01 7.09.79 8.17z"/></svg>
+        Get it on the App Store
+      </a>
+      <small>Free. No ads, no account, no tracking.</small>
+    </div>
+    <div class="art">
+      <svg viewBox="0 0 1000 800" aria-hidden="true">
+        <defs><linearGradient id="u" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--u1)"/><stop offset=".55" stop-color="var(--u2)"/><stop offset="1" stop-color="var(--u3)"/></linearGradient></defs>
+        <g fill="url(#u)" stroke="var(--edge)" stroke-width="2.5"><rect x="4" y="4" width="990" height="186" rx="54"/><rect x="4" y="212" width="990" height="186" rx="54"/><rect x="4" y="420" width="990" height="330" rx="92"/></g>
+        <g fill="var(--part)"><rect x="600" y="70" width="80" height="54" rx="9"/><rect x="702" y="70" width="80" height="54" rx="9"/>
+        <rect x="560" y="282" width="60" height="46" rx="8"/><rect x="632" y="282" width="60" height="46" rx="8"/><rect x="704" y="282" width="60" height="46" rx="8"/><rect x="776" y="282" width="60" height="46" rx="8"/></g>
+        <g stroke="var(--part)" stroke-width="6" stroke-linecap="round"><path d="M620 492h290M620 514h290M620 536h290M620 558h290M620 580h290M620 602h290M620 624h290M620 646h290M620 668h290"/></g>
+        <g><circle cx="98" cy="97" r="58" fill="#34c759" opacity=".26"/><circle cx="98" cy="97" r="31" fill="#34c759"/><ellipse cx="89" cy="84" rx="14" ry="9" fill="#fff" opacity=".75"/>
+        <circle cx="98" cy="305" r="58" fill="#fc0" opacity=".26"/><circle cx="98" cy="305" r="31" fill="#fc0"/><ellipse cx="89" cy="292" rx="14" ry="9" fill="#fff" opacity=".75"/>
+        <circle cx="98" cy="585" r="52" fill="#ff453a" opacity=".26"/><circle cx="98" cy="585" r="28" fill="#ff453a"/><ellipse cx="90" cy="573" rx="13" ry="8" fill="#fff" opacity=".75"/></g>
+      </svg>
+      <img class="phone one" src="assets/services.webp" width="780" height="1696" alt="The list of services, with 8 online and 1 offline, and live values under each one">
+      <img class="phone two" src="assets/uptime-kuma.webp" width="780" height="1696" alt="The page of an Uptime Kuma server: 14 of 15 monitors are up, and Backup is down">
+    </div>
+  </div>
+</header>
+
+<section class="band with" id="services">
+  <div class="top">
+    <h2>It knows 32 services</h2>
+    <p>Pick one, enter its address and login, and its own values appear. No extra software on your server.</p>
+  </div>
+  <ul class="rack">
+    <li><i class="led"></i><h3>Smart home and cameras</h3><p>Home Assistant, Frigate, AXIS Camera Station</p><i class="vent"></i></li>
+    <li><i class="led"></i><h3>Network</h3><p>Unifi, OpenWrt, Pi-hole, AdGuard Home, Nginx Proxy Manager, Traefik</p><i class="vent"></i></li>
+    <li><i class="led"></i><h3>Servers and storage</h3><p>Proxmox, Portainer, TrueNAS, Synology, UGREEN NAS</p><i class="vent"></i></li>
+    <li><i class="led"></i><h3>Films, series and music</h3><p>Plex, Jellyfin, Sonarr, Radarr, Prowlarr, Overseerr, qBittorrent</p><i class="vent"></i></li>
+    <li><i class="led"></i><h3>Files and photos</h3><p>Nextcloud, Immich, Paperless-ngx, Vaultwarden</p><i class="vent"></i></li>
+    <li><i class="led"></i><h3>Monitoring</h3><p>Uptime Kuma, Grafana, Glances, ntfy</p><i class="vent"></i></li>
+    <li><i class="led"></i><h3>In the cloud</h3><p>GitHub, GitHub Copilot, Claude</p><i class="vent"></i></li>
+    <li><i class="led" style="--c:var(--slow)"></i><h3>Something else?</h3><p>Any other address works too, with a simple HTTP, HTTPS or TCP check.</p><i class="vent"></i></li>
+  </ul>
+</section>
+
+<section class="band dark" id="alerts">
+  <div class="two-col">
+    <div class="txt">
+      <h2>Hear about it when something breaks</h2>
+      <ul class="pts">
+        <li><h3>Offline, and back again</h3><p>Choose for each service if you want a message.</p></li>
+        <li><h3>Any value</h3><p>A disk that fills up, a CPU that gets hot, an update that is ready.</p></li>
+        <li><h3>Daily summary</h3><p>The values you care about, at the time you choose.</p></li>
+        <li><h3>Widgets</h3><p>The state of your homelab on the Home Screen and Lock Screen.</p></li>
+        <li><h3>Log and uptime</h3><p>What went down, when and for how long, and the uptime over 30 days.</p></li>
+        <li><h3>Siri and Shortcuts</h3><p>Ask if a service is online, or refresh them all.</p></li>
+      </ul>
+      <p>When the app is closed, iOS decides how often it may check, so an alert can come later than the outage. Need to know at once? Run Uptime Kuma at home too. The app shows its monitors.</p>
+    </div>
+    <img class="phone" src="assets/widget.webp" width="780" height="1696" loading="lazy" alt="The widget on an iPhone Home Screen, listing services and which are online">
+  </div>
+</section>
+
+<section class="band">
+  <div class="two-col">
+    <div class="txt">
+      <h2>Green, yellow or red</h2>
+      <ul class="state">
+        <li><i class="led"></i><div><h3>Online</h3><p>The service answers. You see how fast, and a graph of the last checks.</p></div></li>
+        <li><i class="led" style="--c:var(--slow)"></i><div><h3>Degraded</h3><p>It answers, but too slowly, with an error, or it doesn't accept your login.</p></div></li>
+        <li><i class="led" style="--c:var(--off)"></i><div><h3>Offline</h3><p>The service doesn't answer. The log shows when it stopped.</p></div></li>
+      </ul>
+    </div>
+    <img class="phone" src="assets/health.webp" width="780" height="1696" loading="lazy" alt="The health overview: 1 of 9 services is offline, and the list shows which one">
+  </div>
+</section>
+
+<section class="band away">
+  <div class="two-col">
+    <div class="txt">
+      <h2>At home and away</h2>
+      <p>Give a service a second address, for example over your VPN. The app tries it when the first one can't be reached.</p>
+      <p>Services that only work at home are paused while you're out, so you don't get false alarms.</p>
+      <p>On an iPad, your services and their details sit side by side. iCloud can keep your devices the same.</p>
+    </div>
+    <img class="pad" src="assets/ipad.webp" width="1500" height="1034" loading="lazy" alt="The app on an iPad, with the services on the left and Home Assistant on the right">
+  </div>
+</section>
+
+<section class="band help" id="help">
+  <div>
+    <h2>Help</h2>
+    <p>Still stuck, or do you have an idea? Write to me on GitHub and say which service it is about. Everyone can read it there, so leave out passwords, API keys and your own addresses.</p>
+    <a class="btn" href="https://github.com/Mo3he/Homelab-Service-Monitor/issues">Write on GitHub</a>
+  </div>
+  <div class="qa">
+    <details open><summary>How do I add a service?</summary><div><p>Tap the plus button and choose your service. Enter its address and login, then tap Test Connection before you add it. You can also tap Scan to look for services on your network.</p></div></details>
+    <details><summary>My login doesn't work</summary><div><p>Tap Test Connection in the form. It shows which step fails. Then check these:</p><ul><li>Some services want an API key or token instead of your password. The form says which one.</li><li>Choose HTTPS if the service uses it, and check the port.</li><li>If you use a reverse proxy, try the local IP address too. If that works, the cause is in the proxy.</li></ul></div></details>
+    <details><summary>Everything at home shows as paused</summary><div><p>The app thinks you're not on your home network. On a VPN, tap Check again. On Wi-Fi at home, allow the app to use the local network in the iPhone's Settings, under Privacy &amp; Security, Local Network.</p></div></details>
+    <details><summary>My server has a self-signed certificate</summary><div><p>Turn on Allow self-signed certificate for that service. It is off by default and only counts for that one service.</p></div></details>
+    <details><summary>Alerts come late or not at all</summary><div><p>Check that notifications are allowed, for the app and for the service. With the app closed, iOS decides when it may check, so an alert can come later than the outage.</p></div></details>
+    <details><summary>How do I move my services to another device?</summary><div><p>With iCloud Sync they appear by themselves on your other devices. You can also use Export Services in Settings, and import the file on the other device. For safety the file has no passwords or API keys, so you may have to enter those again.</p></div></details>
+  </div>
+</section>
+
+<section class="band more">
+  <div>
+    <h2>Private</h2>
+    <p>The app talks straight to your own services. There is no server in between, no account, no analytics and no tracking. Logins are kept in the Keychain, and Face ID can lock the app.</p>
+    <a href="privacy.html">Read the privacy policy</a>
+  </div>
+  <div>
+    <h2>Free, and made by one person</h2>
+    <p>The source code is public, so you can see what the app does. If you enjoy using it, you can help keep it going.</p>
+    <div class="row">
+      <a class="btn" href="https://buymeacoffee.com/mo3he">Buy me a coffee</a>
+      <a class="btn line" href="https://github.com/sponsors/Mo3he">Sponsor on GitHub</a>
+    </div>
+  </div>
+</section>
+
+<footer class="band">
+  <nav aria-label="Footer">
+    <a class="home" href="https://apps.apple.com/app/id6765596012">App Store</a>
+    <a href="https://github.com/Mo3he/Homelab-Service-Monitor">GitHub</a>
+    <a href="privacy.html">Privacy</a>
+    <a href="https://mo3he.github.io/Kenopsia/">Kenopsia, my music player</a>
+  </nav>
+  <p>Needs iOS or iPadOS 17. The services in the pictures are made up.</p>
+  <p>The product names on this page belong to their owners. This app is not made or endorsed by them.</p>
+</footer>
+
+</body>
+</html>
