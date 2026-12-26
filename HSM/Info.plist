@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.2.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<!-- Export compliance: app uses only standard OS HTTPS (TLS) - no proprietary encryption -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
