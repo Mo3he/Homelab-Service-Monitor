@@ -25,7 +25,10 @@ final class NetworkMonitor: ObservableObject {
     @Published private(set) var currentLocalIP: String? = nil
 
     var isOnWiFi: Bool { reachability.isOnWiFi }
-    var likelyVPN: Bool { reachability.likelyVPN }
+    /// Whether a VPN is on, for display. The network path names only a VPN that carries all traffic;
+    /// one that carries just the home addresses shows up as an open tunnel. Says nothing about
+    /// whether it leads home, see `canReachLocal`.
+    @Published private(set) var isVPNOn = false
 
     /// Whether we expect local-network services to be reachable right now.
     var canReachLocal: Bool { DemoMode.isEnabled || reachability.canReachLocal }
@@ -100,6 +103,7 @@ final class NetworkMonitor: ObservableObject {
         isConnected = path.status == .satisfied
         reachability.isOnWiFi = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
         reachability.likelyVPN = path.usesInterfaceType(.other)
+        updateVPN()
         currentLocalIP = isOnWiFi ? Self.currentWiFiIPv4() : nil
 
         // Another kind of network: forget the old answer and the user's "Refresh anyway".
@@ -155,8 +159,14 @@ final class NetworkMonitor: ObservableObject {
         return nil
     }
 
+    private func updateVPN() {
+        // Without "ipsec": carriers use such a tunnel for calls over Wi-Fi.
+        let isOn = isConnected && (reachability.likelyVPN || Self.hasTunnel(["utun", "ppp"]))
+        if isOn != isVPNOn { isVPNOn = isOn }
+    }
+
     /// Whether a VPN interface has an IPv4 address. The system's own tunnels have only IPv6 ones.
-    private static func hasTunnel() -> Bool {
+    private static func hasTunnel(_ kinds: [String] = ["utun", "ipsec", "ppp"]) -> Bool {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return false }
         defer { freeifaddrs(list) }
@@ -164,7 +174,7 @@ final class NetworkMonitor: ObservableObject {
         while let entry = next {
             next = entry.pointee.ifa_next
             let name = String(cString: entry.pointee.ifa_name)
-            if ["utun", "ipsec", "ppp"].contains(where: name.hasPrefix),
+            if kinds.contains(where: name.hasPrefix),
                entry.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_INET) { return true }
         }
         return false
@@ -187,6 +197,7 @@ final class NetworkMonitor: ObservableObject {
         probeNumber += 1
         let number = probeNumber
         isProbing = true
+        updateVPN()
         let task = Task { @MainActor in
             await self.lookUpNames()
             let answered = await self.anyLocalServiceAnswers()

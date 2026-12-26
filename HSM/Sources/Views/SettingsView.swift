@@ -311,12 +311,11 @@ struct SettingsView: View {
     private var networkInfoSection: some View {
         Section {
             HStack {
-                if net.likelyVPN {
-                    Label("VPN", systemImage: "lock.shield")
-                } else if net.isOnWiFi {
-                    Label("Wi-Fi", systemImage: "wifi")
+                if net.isOnWiFi {
+                    Label(net.isVPNOn ? "Wi-Fi + VPN" : "Wi-Fi", systemImage: net.isVPNOn ? "lock.shield" : "wifi")
                 } else if net.isConnected {
-                    Label("Cellular", systemImage: "antenna.radiowaves.left.and.right")
+                    Label(net.isVPNOn ? "Cellular + VPN" : "Cellular",
+                          systemImage: net.isVPNOn ? "lock.shield" : "antenna.radiowaves.left.and.right")
                 } else {
                     Label("Offline", systemImage: "wifi.slash")
                 }

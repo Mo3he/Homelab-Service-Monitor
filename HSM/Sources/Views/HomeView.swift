@@ -463,7 +463,7 @@ struct HomeView: View {
             Button {
                 picker = .list
             } label: {
-                Text("Add Your First Service")
+                Label("Add Your First Service", systemImage: "plus.circle.fill")
                     .font(.subheadline.bold())
                     // In a List row the default label style reserves an icon column
                     // without drawing the symbol, which pushes the title off-center

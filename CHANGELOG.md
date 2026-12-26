@@ -12,6 +12,7 @@ All notable changes to Homelab Service Monitor are documented here.
 ### Fixed
 - Services behind a reverse proxy: the usual port (443 or 80) is no longer sent as part of the host name. qBittorrent refused every login because of it.
 - Several names behind one reverse proxy: each host now has its own connections. Home Assistant could show HTTP 421 before.
+- Settings shows a VPN that carries only the home addresses.
 - Missing and repeated alerts, sign-in for qBittorrent 5.3 and Jellyfin 12, and missed taps when adding a service.
 
 ## [1.1.3] - 2026-08-24 (not released, part of 1.2.0)
