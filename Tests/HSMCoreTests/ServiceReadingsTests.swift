@@ -85,4 +85,81 @@ final class ServiceReadingsTests: XCTestCase {
             ["type": "vzdump", "status": "job errors"], ["type": "vzstart", "status": "failed"]
         ]), 1)
     }
+
+    func testArrHealthLeavesOutNewVersions() {
+        func item(_ type: String, _ source: String, _ message: String) -> [String: Any] { ["type": type, "source": source, "message": message] }
+        let update = item("warning", "UpdateCheck", "New update is available")
+        XCTAssertEqual(ArrHealth([update, item("notice", "X", "x")]).text, "0")
+        let both = ArrHealth([update, item("warning", "IndexerStatusCheck", "Indexer down"), item("error", "RootFolderCheck", "Folder missing")])
+        XCTAssertEqual(both.text, "2: Folder missing +1")
+        XCTAssertTrue(both.hasError)
+        XCTAssertFalse(ArrHealth([item("warning", "IndexerStatusCheck", "Indexer down")]).hasError)
+    }
+
+    func testMoviesAndFreeSpace() {
+        XCTAssertEqual(missingMovies([
+            ["monitored": true, "hasFile": false, "isAvailable": true], ["monitored": true, "hasFile": false, "isAvailable": false],
+            ["monitored": true, "hasFile": false], ["monitored": false, "hasFile": false, "isAvailable": true],
+            ["monitored": true, "hasFile": true, "isAvailable": true]
+        ]), 2)
+        let space = ArrFreeSpace(rootFolders: [["path": "/a", "freeSpace": 900], ["path": "/b", "freeSpace": 5], ["path": "/gone", "accessible": false]])
+        XCTAssertEqual(space?.bytes, 5)
+        XCTAssertEqual(space?.path, "/b")
+        XCTAssertNil(ArrFreeSpace(rootFolders: [["path": "/a", "freeSpace": 900]])?.path)
+        XCTAssertNil(ArrFreeSpace(rootFolders: []))
+    }
+
+    func testAdGuardProtection() {
+        XCTAssertEqual(AdGuardProtection(["protection_enabled": true, "running": true, "protection_disabled_duration": 0]), .on)
+        XCTAssertEqual(AdGuardProtection(["protection_enabled": false, "running": true, "protection_disabled_duration": 0]), .off)
+        XCTAssertEqual(AdGuardProtection(["protection_enabled": false, "running": true, "protection_disabled_duration": 90_000]), .paused(minutes: 2))
+        XCTAssertEqual(AdGuardProtection(["protection_enabled": true, "running": false]), .notRunning)
+        XCTAssertNil(AdGuardProtection([:]))
+    }
+
+    func testPortainerEnvironments() {
+        XCTAssertTrue(isPortainerEnvironmentDown(["Type": 1, "Status": 2]))
+        XCTAssertFalse(isPortainerEnvironmentDown(["Type": 2, "Status": 1, "Heartbeat": false]))
+        XCTAssertTrue(isPortainerEnvironmentDown(["Type": 4, "Status": 1, "Heartbeat": false]))
+        XCTAssertFalse(isPortainerEnvironmentDown(["Type": 7, "Status": 2, "Heartbeat": true]))
+    }
+
+    func testFullestDisk() {
+        func disk(_ path: String, _ percent: Double, _ device: String, _ type: String = "ext4") -> [String: Any] {
+            ["mnt_point": path, "percent": percent, "device_name": device, "fs_type": type]
+        }
+        let root = disk("/", 40, "/dev/sda1")
+        let fullest = FullestDisk([root, disk("/etc/hosts", 40, "/dev/sda1"), disk("/snap/core", 100, "/dev/loop1", "squashfs"), disk("/data", 96.5, "/dev/sdb1")])
+        XCTAssertEqual(fullest?.path, "/data")
+        XCTAssertEqual(fullest?.percent, 96.5)
+        XCTAssertNil(FullestDisk([root, disk("/etc/hosts", 40, "/dev/sda1")]), "one disk")
+    }
+
+    func testOpenWrtAnswers() {
+        XCTAssertEqual(openWrtUsedMemory(["total": 100, "free": 10, "buffered": 5, "cached": 40, "available": 60]), 40)
+        XCTAssertEqual(openWrtUsedMemory(["total": 100, "free": 10, "buffered": 5, "cached": 40]), 45)
+        XCTAssertNil(openWrtUsedMemory(["total": 0, "free": 0]))
+
+        func kind(_ text: String) -> String {
+            switch UbusAnswer(Data(text.utf8)) {
+            case .data: "data"
+            case .denied: "denied"
+            case .unexpected: "unexpected"
+            }
+        }
+        XCTAssertEqual(kind(#"{"jsonrpc":"2.0","id":1,"result":[0,{"uptime":1}]}"#), "data")
+        XCTAssertEqual(kind(#"{"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"Access denied"}}"#), "denied")
+        XCTAssertEqual(kind(#"{"jsonrpc":"2.0","id":1,"result":[6]}"#), "denied")
+        XCTAssertEqual(kind(#"{"jsonrpc":"2.0","id":1,"result":[4]}"#), "unexpected")
+        XCTAssertEqual(kind("<html>"), "unexpected")
+    }
+
+    func testRunsOfPullRequestsDoNotCount() {
+        let runs = countedRuns([
+            ["name": "Test", "event": "pull_request", "conclusion": "failure"], ["name": "Test", "event": "push", "conclusion": "success"],
+            ["name": "Test", "event": "push", "conclusion": "failure"], ["name": "Deploy", "event": "schedule", "conclusion": "success"]
+        ])
+        XCTAssertEqual(runs.map { $0["name"] as? String }, ["Test", "Deploy"])
+        XCTAssertEqual(runs.first?["conclusion"] as? String, "success")
+    }
 }

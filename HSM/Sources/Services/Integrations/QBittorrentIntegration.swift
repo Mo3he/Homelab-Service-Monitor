@@ -4,38 +4,7 @@ struct QBittorrentIntegration: ServiceIntegration {
     func fetchMetrics(service: Service) async throws -> [ServiceMetric] {
         let base = baseURL(service)
 
-        // Attempt login if credentials are provided; fail fast with a clear message if they're wrong.
-        // Everything else (network, redirect, odd answer) propagates with its own message.
-        var cookie: String? = nil
-        if let user = service.username, !user.isEmpty {
-            switch try await login(base: base, username: user, password: service.password ?? "") {
-            case .accepted(let session):
-                cookie = session   // nil: this server needs no session, e.g. behind a trusted proxy
-            case .refused:
-                throw IntegrationError.authFailed
-            case .unexpected(let statusCode):
-                if (200..<300).contains(statusCode) { throw IntegrationError.unexpectedFormat }
-                throw IntegrationError.serviceError(statusCode: statusCode)
-            }
-        }
-
-        // Build headers as a `let` so the `async let` fetches don't capture a `var`
-        // (which Swift 6 mode rejects as a data race).
-        let headers: [String: String] = cookie.map { ["Cookie": $0] } ?? [:]
-
-        guard let transferURL = URL(string: "\(base)/api/v2/transfer/info"),
-              let torrentsURL = URL(string: "\(base)/api/v2/torrents/info"),
-              let freeSpaceURL = URL(string: "\(base)/api/v2/sync/maindata") else {
-            throw IntegrationError.badURL
-        }
-
-        async let transferResult  = fetchJSON(url: transferURL,  headers: headers)
-        async let torrentsResult  = fetchJSON(url: torrentsURL,  headers: headers)
-        async let mainDataResult  = fetchJSON(url: freeSpaceURL, headers: headers)
-
-        let t        = try? await transferResult as? [String: Any]
-        let torrents = try? await torrentsResult as? [[String: Any]]
-        let mainData = try? await mainDataResult as? [String: Any]
+        let (t, torrents, mainData) = try await answers(service, base: base)
 
         // If both fail without a login, auth is probably required but not configured.
         if t == nil, torrents == nil, service.username?.isEmpty != false {
@@ -91,6 +60,53 @@ struct QBittorrentIntegration: ServiceIntegration {
         }
 
         return metrics
+    }
+
+    private typealias Answers = (transfer: [String: Any]?, torrents: [[String: Any]]?, mainData: [String: Any]?)
+
+    /// The cookie, or nil when this server needs no session, e.g. behind a trusted proxy.
+    private static let sessions = SessionStore<String?>()
+
+    /// Fails fast with a clear message if the credentials are wrong.
+    /// Everything else (network, redirect, odd answer) propagates with its own message.
+    private func answers(_ service: Service, base: String) async throws -> Answers {
+        guard let username = service.username, !username.isEmpty else {
+            return try await answers(base: base, cookie: nil, isSignedIn: false)
+        }
+        return try await Self.sessions.run(service) {
+            switch try await login(base: base, username: username, password: service.password ?? "") {
+            case .accepted(let cookie):
+                return cookie
+            case .refused:
+                throw IntegrationError.authFailed
+            case .unexpected(let statusCode):
+                if (200..<300).contains(statusCode) { throw IntegrationError.unexpectedFormat }
+                throw IntegrationError.serviceError(statusCode: statusCode)
+            }
+        } work: { cookie in
+            try await answers(base: base, cookie: cookie, isSignedIn: true)
+        }
+    }
+
+    private func answers(base: String, cookie: String?, isSignedIn: Bool) async throws -> Answers {
+        let headers: [String: String] = cookie.map { ["Cookie": $0] } ?? [:]
+        guard let transferURL = URL(string: "\(base)/api/v2/transfer/info"),
+              let torrentsURL = URL(string: "\(base)/api/v2/torrents/info"),
+              let mainDataURL = URL(string: "\(base)/api/v2/sync/maindata") else {
+            throw IntegrationError.badURL
+        }
+
+        async let transferResult = fetchJSON(url: transferURL, headers: headers, storesCookies: cookie == nil)
+        async let torrentsResult = fetchJSON(url: torrentsURL, headers: headers, storesCookies: cookie == nil)
+        async let mainDataResult = fetchJSON(url: mainDataURL, headers: headers, storesCookies: cookie == nil)
+
+        var transfer: [String: Any]?
+        do {
+            transfer = try await transferResult as? [String: Any]
+        } catch IntegrationError.authFailed where isSignedIn {
+            throw IntegrationError.authFailed   // the session has ended
+        } catch {}
+        return (transfer, try? await torrentsResult as? [[String: Any]], try? await mainDataResult as? [String: Any])
     }
 
     private func login(base: String, username: String, password: String) async throws -> QBittorrentLogin {

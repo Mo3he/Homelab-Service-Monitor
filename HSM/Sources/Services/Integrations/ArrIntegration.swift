@@ -16,7 +16,8 @@ struct ArrIntegration: ServiceIntegration {
             url: URL(string: isSonarr ? "\(base)/api/v3/series" : "\(base)/api/v3/movie")!,
             headers: headers
         )
-        async let diskResult    = fetchJSON(url: URL(string: "\(base)/api/v3/diskspace")!, headers: headers)
+        async let healthResult  = fetchJSON(url: URL(string: "\(base)/api/v3/health")!, headers: headers)
+        async let folderResult   = fetchJSON(url: URL(string: "\(base)/api/v3/rootfolder")!, headers: headers)
 
         var metrics: [ServiceMetric] = []
 
@@ -24,6 +25,13 @@ struct ArrIntegration: ServiceIntegration {
             if let version = status["version"] as? String {
                 metrics.append(ServiceMetric(label: "Version", value: version, icon: "tag.fill", color: .secondary))
             }
+        }
+
+        if let items = try? await healthResult as? [[String: Any]] {
+            let health = ArrHealth(items)
+            metrics.append(ServiceMetric(label: "Problems", value: health.text,
+                                         icon: health.messages.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                         color: health.messages.isEmpty ? .green : health.hasError ? .red : .orange, isAlert: health.hasError))
         }
 
         if let items = try? await itemsResult as? [[String: Any]] {
@@ -35,10 +43,8 @@ struct ArrIntegration: ServiceIntegration {
                 let monitored = items.filter { ($0["monitored"] as? Bool) == true }
                 metrics.append(ServiceMetric(label: "Monitored", value: "\(monitored.count)", icon: "eye.fill", color: .secondary))
             } else {
-                let missing = items.filter { ($0["monitored"] as? Bool) == true && ($0["hasFile"] as? Bool) == false }
-                if !missing.isEmpty {
-                    metrics.append(ServiceMetric(label: "Missing", value: "\(missing.count)", icon: "exclamationmark.triangle.fill", color: .orange, isAlert: true))
-                }
+                let missing = missingMovies(items)
+                metrics.append(ServiceMetric(label: "Missing", value: "\(missing)", icon: "film", color: missing > 0 ? .orange : .secondary, isAlert: missing > 0))
             }
         }
 
@@ -49,11 +55,11 @@ struct ArrIntegration: ServiceIntegration {
             }
         }
 
-        if let disks = try? await diskResult as? [[String: Any]] {
-            let totalFree = disks.compactMap { ($0["freeSpace"] as? NSNumber)?.int64Value }.reduce(0, +)
-            let gb = Double(totalFree) / 1_073_741_824
+        if let folders = try? await folderResult as? [[String: Any]], let free = ArrFreeSpace(rootFolders: folders) {
+            let gb = Double(free.bytes) / 1_073_741_824
             let color: Color = gb < 10 ? .red : gb < 50 ? .orange : .primary
-            metrics.append(ServiceMetric(label: "Free space", value: String(format: "%.0f GB", gb), icon: "internaldrive", color: color, isAlert: gb < 10))
+            metrics.append(ServiceMetric(label: "Free space", value: String(format: "%.0f GB", gb) + (free.path.map { " \($0)" } ?? ""),
+                                         icon: "internaldrive", color: color, isAlert: gb < 10))
         }
 
         return metrics

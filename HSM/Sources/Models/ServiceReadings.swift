@@ -172,3 +172,138 @@ struct ProxmoxCluster: Equatable {
         }.count
     }
 }
+
+/// What Sonarr and Radarr say about themselves, from `health`.
+struct ArrHealth: Equatable {
+    let messages: [String]
+    let hasError: Bool
+
+    init(_ items: [[String: Any]]) {
+        // A new version is no problem.
+        let problems = items.filter {
+            ["warning", "error"].contains($0["type"] as? String ?? "") && $0["source"] as? String != "UpdateCheck"
+        }
+        let errors = problems.filter { $0["type"] as? String == "error" }
+        let others = problems.filter { $0["type"] as? String != "error" }
+        messages = (errors + others).map { $0["message"] as? String ?? "Unknown problem" }
+        hasError = !errors.isEmpty
+    }
+
+    /// The number comes first: alert rules read it.
+    var text: String {
+        guard let first = messages.first else { return "0" }
+        return "\(messages.count): \(first)" + (messages.count > 1 ? " +\(messages.count - 1)" : "")
+    }
+}
+
+/// Films that Radarr looks for and does not have. Those that are not out yet do not count.
+func missingMovies(_ movies: [[String: Any]]) -> Int {
+    movies.filter {
+        $0["monitored"] as? Bool == true && $0["hasFile"] as? Bool == false && $0["isAvailable"] as? Bool != false
+    }.count
+}
+
+/// The folder for films or series with the least free space, from `rootfolder`.
+struct ArrFreeSpace: Equatable {
+    let bytes: Int64
+    /// nil when there is only one folder.
+    let path: String?
+
+    init?(rootFolders: [[String: Any]]) {
+        let folders = rootFolders.compactMap { folder in
+            (folder["freeSpace"] as? NSNumber).map { (bytes: $0.int64Value, path: folder["path"] as? String) }
+        }
+        guard let least = folders.min(by: { $0.bytes < $1.bytes }) else { return nil }
+        bytes = least.bytes
+        path = folders.count > 1 ? least.path : nil
+    }
+}
+
+/// Whether AdGuard Home protects, from `control/status`.
+enum AdGuardProtection: Equatable {
+    case on, off
+    /// Turned off for a while; it goes on by itself.
+    case paused(minutes: Int)
+    /// The DNS server itself does not run.
+    case notRunning
+
+    init?(_ status: [String: Any]) {
+        guard let isOn = status["protection_enabled"] as? Bool else { return nil }
+        let left = (status["protection_disabled_duration"] as? NSNumber)?.doubleValue ?? 0   // milliseconds
+        if status["running"] as? Bool == false { self = .notRunning }
+        else if isOn { self = .on }
+        else { self = left > 0 ? .paused(minutes: Int((left / 60_000).rounded(.up))) : .off }
+    }
+}
+
+/// Whether Portainer has lost an environment.
+func isPortainerEnvironmentDown(_ environment: [String: Any]) -> Bool {
+    // Edge agents (4 on Docker, 7 on Kubernetes) call in themselves, so only their heartbeat counts.
+    if let type = environment["Type"] as? Int, [4, 7].contains(type) { return environment["Heartbeat"] as? Bool == false }
+    return environment["Status"] as? Int == 2
+}
+
+/// The disk that is the fullest, from the `fs` list of Glances.
+struct FullestDisk: Equatable {
+    let percent: Double
+    let path: String
+
+    /// nil with fewer than two disks: "Disk" shows the only one.
+    init?(_ list: [[String: Any]]) {
+        var disks: [String: FullestDisk] = [:]
+        for item in list {
+            guard let path = item["mnt_point"] as? String, let percent = (item["percent"] as? NSNumber)?.doubleValue,
+                  // Read-only images are always full.
+                  !["squashfs", "iso9660", "erofs"].contains(item["fs_type"] as? String ?? "") else { continue }
+            // In a container one disk is there several times, such as for /etc/hosts.
+            let device = item["device_name"] as? String ?? path
+            if let known = disks[device], known.path.count <= path.count { continue }
+            disks[device] = FullestDisk(percent: percent, path: path)
+        }
+        guard disks.count > 1, let fullest = disks.values.max(by: { ($0.percent, $1.path) < ($1.percent, $0.path) }) else { return nil }
+        self = fullest
+    }
+
+    private init(percent: Double, path: String) {
+        self.percent = percent
+        self.path = path
+    }
+}
+
+/// Memory in use on an OpenWrt router. The cache is given back when needed, so it is not in use.
+func openWrtUsedMemory(_ memory: [String: Int]) -> Int? {
+    guard let total = memory["total"], let free = memory["free"], total > 0 else { return nil }
+    let available = memory["available"] ?? free + (memory["buffered"] ?? 0) + (memory["cached"] ?? 0)
+    return max(0, total - available)
+}
+
+/// The answer of an OpenWrt `ubus` call.
+enum UbusAnswer {
+    case data([String: Any])
+    /// The session has ended, or the account may not use this part.
+    case denied
+    case unexpected
+
+    init(_ body: Data) {
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let result = json?["result"] as? [Any] ?? []
+        if let code = (json?["error"] as? [String: Any])?["code"] as? Int {
+            self = [-32001, -32002].contains(code) ? .denied : .unexpected
+        } else if result.first as? Int == 6 {
+            self = .denied
+        } else if result.count >= 2, result[0] as? Int == 0, let data = result[1] as? [String: Any] {
+            self = .data(data)
+        } else {
+            self = .unexpected
+        }
+    }
+}
+
+/// The last run of each workflow that counts for the state of the project: those of pull requests do not.
+func countedRuns(_ runs: [[String: Any]]) -> [[String: Any]] {
+    var seen = Set<String>()
+    return runs.filter { run in
+        guard let name = run["name"] as? String, run["event"] as? String != "pull_request" else { return false }
+        return seen.insert(name).inserted
+    }
+}

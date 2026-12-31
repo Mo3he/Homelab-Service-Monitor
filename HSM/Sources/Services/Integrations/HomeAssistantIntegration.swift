@@ -56,14 +56,13 @@ struct HomeAssistantIntegration: ServiceIntegration {
                 ))
             }
 
-            // Unavailable entities as an alert
+            // Not a warning: a few always are, such as a lamp that is switched off at the wall.
             let unavailable = states.filter { ($0["state"] as? String) == "unavailable" }.count
             metrics.append(ServiceMetric(
                 label: "Unavailable",
                 value: "\(unavailable) entities",
-                icon: "exclamationmark.triangle.fill",
-                color: unavailable > 0 ? .red : .secondary,
-                isAlert: unavailable > 0
+                icon: "questionmark.circle",
+                color: .secondary
             ))
 
             // Available updates: filter update.* domain entities where state == "on"

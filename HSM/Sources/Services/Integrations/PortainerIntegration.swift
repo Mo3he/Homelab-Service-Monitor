@@ -14,12 +14,16 @@ struct PortainerIntegration: ServiceIntegration {
 
         var metrics: [ServiceMetric] = []
         metrics.append(ServiceMetric(label: "Environments", value: "\(endpoints.count)", icon: "server.rack", color: .primary))
+        let down = endpoints.filter(isPortainerEnvironmentDown).map { $0["Name"] as? String ?? "Environment" }
+        metrics.append(ServiceMetric(label: "Environments down", value: UnifiDevices.text(down),
+                                     icon: down.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                     color: down.isEmpty ? .green : .orange, isAlert: !down.isEmpty))
 
         // Fetch containers for each endpoint
         var running = 0, unhealthy = 0, stopped = 0
         var images: Int? = nil
         var volumes: Int? = nil
-        for ep in endpoints {
+        for ep in endpoints where !isPortainerEnvironmentDown(ep) {
             guard let epID = ep["Id"] as? Int else { continue }
             async let containersResult = fetchJSON(url: URL(string: "\(base)/api/endpoints/\(epID)/docker/containers/json?all=true")!, headers: headers)
             async let imagesResult    = fetchJSON(url: URL(string: "\(base)/api/endpoints/\(epID)/docker/images/json")!, headers: headers)
