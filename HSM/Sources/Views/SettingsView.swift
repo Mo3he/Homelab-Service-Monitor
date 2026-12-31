@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage("globalOfflineNotificationsEnabled") private var offlineNotificationsEnabled: Bool = true
     @AppStorage("globalRecoveryNotificationsEnabled") private var recoveryNotificationsEnabled: Bool = true
     @AppStorage("appearanceMode") private var appearanceMode: String = "system"
+    @AppStorage(ServiceMetric.problemsFirstKey) private var problemsFirst: Bool = false
     @AppStorage("requireBiometrics") private var requireBiometrics: Bool = false
     @AppStorage("requestTimeoutSeconds") private var requestTimeout: Double = 5
     @AppStorage("retryCountBeforeOffline") private var retryCount: Int = 3
@@ -75,6 +76,17 @@ struct SettingsView: View {
                         Text("Dark").tag("dark")
                     }
                     .pickerStyle(.segmented)
+                }
+
+                Section {
+                    Picker("Values", selection: $problemsFirst) {
+                        Text("My order").tag(false)
+                        Text("Problems first").tag(true)
+                    }
+                } header: {
+                    Text("Service list")
+                } footer: {
+                    Text("My order: the values in each row have the order of the service's own page. Problems first: values that need attention move to the front.")
                 }
 
                 Section {

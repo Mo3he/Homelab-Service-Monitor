@@ -90,7 +90,7 @@ enum ServiceChecker {
         do {
             let fetched = try await IntegrationProvider.fetchMetrics(for: target)
             // Nothing at all usually means that all requests timed out: keep the old values.
-            let metrics = ordered(withResponseTime(fetched.isEmpty ? shown : fetched, entry.latencyMs), for: service.id)
+            let metrics = prepared(withResponseTime(fetched.isEmpty ? shown : fetched, entry.latencyMs), for: service.id)
             await postAlerts(for: service, metrics)
             outcome.metrics = metrics
             outcome.error = .set(nil)
@@ -160,7 +160,7 @@ enum ServiceChecker {
                 live.noteSignIn(nil, for: service.id)
                 entry.status = .online
                 await record(service, entry, previous: previous, haptics: haptics)
-                let metrics = ordered(fetched, for: service.id)
+                let metrics = prepared(fetched, for: service.id)
                 await postAlerts(for: service, metrics)
                 return Outcome(live: entry, metrics: metrics, error: .set(nil))
             }
@@ -242,6 +242,12 @@ enum ServiceChecker {
         var result = metrics
         if let index = result.firstIndex(where: { $0.label == new.label }) { result[index] = new } else { result.append(new) }
         return result
+    }
+
+    /// With the colours and in the order that the user chose.
+    private static func prepared(_ metrics: [ServiceMetric], for id: UUID) -> [ServiceMetric] {
+        let rules = MetricColorRules.load()[id.uuidString] ?? [:]
+        return ordered(metrics.map { $0.applying(rules[$0.label]) }, for: id)
     }
 
     /// The order the user chose for the values of a service.

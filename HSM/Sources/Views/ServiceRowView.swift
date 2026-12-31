@@ -9,6 +9,7 @@ struct ServiceRowView: View {
     @ObservedObject private var network = NetworkMonitor.shared
     @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var live = LiveDataStore.shared
+    @AppStorage(ServiceMetric.problemsFirstKey) private var problemsFirst = false
 
     private var liveEntry: ServiceLiveData? { live.liveData[service.id] }
     private var metrics: [ServiceMetric] { live.visibleMetrics(for: service.id) }
@@ -59,7 +60,7 @@ struct ServiceRowView: View {
             if service.serviceType != .generic, effectiveStatus != .paused, reason == nil || !metrics.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(ServiceMetric.forRow(metrics)) { metric in
+                        ForEach(ServiceMetric.forRow(metrics, problemsFirst: problemsFirst)) { metric in
                             MetricChip(metric: metric)
                         }
                     }
@@ -170,6 +171,10 @@ struct ServiceRowView: View {
     }
 
     private func latencyColor(_ ms: Double) -> Color {
+        let label = "Response Time"
+        if let rule = MetricColorRules.rule(service.id, label) {
+            return ServiceMetric(label: label, value: "\(Int(ms)) ms", icon: "").applying(rule).color
+        }
         switch CheckRule.speed(latencyMs: ms, slowAbove: service.latencyDegradedMs) {
         case .normal:   return .green
         case .slow:     return .orange
@@ -190,7 +195,7 @@ struct MetricChip: View {
                 .foregroundStyle(metric.color)
             Text(metric.value)
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(metric.isAlert ? metric.color : .primary)
+                .foregroundStyle(metric.alertTextColor ?? .primary)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)

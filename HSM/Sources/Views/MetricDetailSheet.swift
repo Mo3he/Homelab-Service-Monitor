@@ -1,12 +1,33 @@
 import SwiftUI
 
 struct MetricDetailSheet: View {
-    let metric: ServiceMetric
+    private let opened: ServiceMetric
     let serviceName: String
     let serviceID: UUID
     @ObservedObject var vm: HomeViewModel
+    @ObservedObject private var live = LiveDataStore.shared
     @State private var configuringAlert = false
+    @State private var configuringColors = false
     @Environment(\.dismiss) private var dismiss
+
+    init(metric: ServiceMetric, serviceName: String, serviceID: UUID, vm: HomeViewModel) {
+        opened = metric
+        self.serviceName = serviceName
+        self.serviceID = serviceID
+        self.vm = vm
+    }
+
+    /// As it is now: a new limit changes its colour while this is open.
+    private var metric: ServiceMetric { live.metrics[serviceID]?.first { $0.label == opened.label } ?? opened }
+
+    private var colorRule: MetricColorRule? { MetricColorRules.rule(serviceID, opened.label) }
+    /// "Up to date" has no number now, but may have had one before.
+    private var hasNumber: Bool {
+        colorRule != nil || MetricReading(metric.value) != nil || history.contains { MetricReading($0.value) != nil }
+    }
+    private func limitText(_ rule: MetricColorRule, _ level: MetricColorRule.Level) -> String? {
+        rule[level].map { "\(rule.higherIsWorse ? "\u{2265}" : "\u{2264}") \(formatThresholdValue($0))\(rule.unit.isEmpty || rule.unit == "%" ? "" : " ")\(rule.unit)" }
+    }
 
     private var history: [MetricSnapshot] {
         MetricHistoryStore.shared.snapshots(serviceID: serviceID, label: metric.label)
@@ -89,7 +110,7 @@ struct MetricDetailSheet: View {
                                 .font(.headline)
                             Text(metric.value)
                                 .font(.title2.monospacedDigit().bold())
-                                .foregroundStyle(metric.isAlert ? metric.color : .primary)
+                                .foregroundStyle(metric.alertTextColor ?? .primary)
                             if history.count >= 3 {
                                 let t = trendDirection
                                 HStack(spacing: 4) {
@@ -115,6 +136,17 @@ struct MetricDetailSheet: View {
                         }
                     }
                     .buttonStyle(.wholeRow)
+                    if hasNumber {
+                        Button { configuringColors = true } label: {
+                            HStack {
+                                Label("Colors", systemImage: "paintpalette")
+                                Spacer()
+                                Text(colorRule == nil ? "Automatic" : "My limits").foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
+                            }
+                        }
+                        .buttonStyle(.wholeRow)
+                    }
                 }
 
                 if graphValues.count >= 3, Set(graphValues).count > 1 {
@@ -159,7 +191,20 @@ struct MetricDetailSheet: View {
                 }
 
                 // Thresholds
-                if let thresholds = MetricDescriptions.thresholds(for: metric.title) {
+                if let rule = colorRule {
+                    Section("My limits") {
+                        ForEach(MetricColorRule.Level.allCases, id: \.self) { level in
+                            if let text = limitText(rule, level) {
+                                HStack(spacing: 10) {
+                                    Circle().fill(level.color).frame(width: 8, height: 8).accessibilityHidden(true)
+                                    Text(level.rawValue.capitalized).font(.subheadline)
+                                    Spacer()
+                                    Text(text).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                } else if let thresholds = MetricDescriptions.thresholds(for: metric.title) {
                     Section("Thresholds") {
                         ForEach(thresholds, id: \.label) { t in
                             HStack(spacing: 10) {
@@ -193,6 +238,9 @@ struct MetricDetailSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $configuringColors) {
+                MetricColorSheet(metric: metric, serviceID: serviceID, vm: vm)
             }
             .sheet(isPresented: $configuringAlert) {
                 MetricAlertConfigSheet(metric: metric, serviceID: serviceID, vm: vm)

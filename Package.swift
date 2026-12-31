@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.macOS(.v14), .iOS(.v17)],
     targets: [
         .target(name: "HSMCore", path: "HSM/Sources/Models",
-                sources: ["Service.swift", "ServiceAddress.swift", "CheckRules.swift", "ServiceStatus.swift", "ServiceType.swift", "ServiceMetric.swift",
+                sources: ["Service.swift", "ServiceAddress.swift", "CheckRules.swift", "ServiceStatus.swift", "ServiceType.swift", "ServiceMetric.swift", "MetricColorRule.swift",
                           "KumaMetrics.swift", "ServiceReadings.swift", "ServiceSync.swift", "MetricSummarySchedule.swift", "RatingRule.swift", "UptimeLog.swift"]),
         .testTarget(name: "HSMCoreTests", dependencies: ["HSMCore"], path: "Tests/HSMCoreTests")
     ]

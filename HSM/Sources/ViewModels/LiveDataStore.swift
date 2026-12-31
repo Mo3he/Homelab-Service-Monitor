@@ -125,6 +125,16 @@ final class LiveDataStore: ObservableObject {
         saveMetrics()
     }
 
+    /// Shows new colour rules at once. The next check brings back the app's own colour where a rule was removed.
+    func recolor() {
+        let rules = MetricColorRules.load()
+        for (id, own) in rules {
+            guard let id = UUID(uuidString: id), let list = metrics[id] else { continue }
+            metrics[id] = list.map { $0.applying(own[$0.label]) }
+        }
+        saveMetrics()
+    }
+
     /// Shows the results of a check in one publish cycle each. Leaves out a service that was
     /// removed, or checked again on its own, while the check was running.
     func apply(_ outcomes: [UUID: ServiceChecker.Outcome]) {

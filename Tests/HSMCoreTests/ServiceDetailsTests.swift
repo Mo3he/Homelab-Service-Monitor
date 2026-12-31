@@ -95,10 +95,11 @@ final class ServiceDetailsTests: XCTestCase {
         XCTAssertEqual(metricTitle("Switchs"), "Switches")
         XCTAssertEqual(metricTitle("Binary_Sensors"), "Binary sensors")
         XCTAssertEqual(metricTitle("RAM"), "RAM")
-        let row = ServiceMetric.forRow([.init(label: "Version", value: "", icon: ""), .init(label: "A", value: "", icon: ""),
+        let metrics: [ServiceMetric] = [.init(label: "Version", value: "", icon: ""), .init(label: "A", value: "", icon: ""),
                                         .init(label: "B", value: "", icon: "", color: .orange), .init(label: "C", value: "", icon: ""),
-                                        .init(label: "D", value: "", icon: "", color: .red, isAlert: true)])
-        XCTAssertEqual(row.map(\.label), ["D", "B", "A", "C", "Version"])
+                                        .init(label: "D", value: "", icon: "", color: .red, isAlert: true)]
+        XCTAssertEqual(ServiceMetric.forRow(metrics, problemsFirst: true).map(\.label), ["D", "B", "A", "C", "Version"])
+        XCTAssertEqual(ServiceMetric.forRow(metrics, problemsFirst: false).map(\.label), ["Version", "A", "B", "C", "D"])
     }
 
     func testResponseTime() {

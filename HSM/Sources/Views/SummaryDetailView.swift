@@ -125,7 +125,7 @@ struct SummaryDetailView: View {
             Spacer()
             Text(metric.value)
                 .font(.subheadline.monospacedDigit())
-                .foregroundStyle(metric.isAlert ? .orange : .secondary)
+                .foregroundStyle(metric.alertTextColor ?? .secondary)
             if metric.isAlert {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.caption)

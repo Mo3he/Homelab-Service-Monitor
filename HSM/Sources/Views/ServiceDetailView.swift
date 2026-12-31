@@ -220,7 +220,7 @@ struct ServiceDetailContent: View {
                 .frame(width: 24)
                 .accessibilityHidden(true)
             Text(metric.title)
-                .foregroundStyle(metric.isAlert ? metric.color : .primary)
+                .foregroundStyle(metric.alertTextColor ?? .primary)
             if vm.hasMetricAlert(serviceID: serviceID, label: metric.label) {
                 Image(systemName: "bell.fill")
                     .font(.caption)
@@ -231,7 +231,7 @@ struct ServiceDetailContent: View {
             Text(metric.value)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
-                .foregroundStyle(metric.isAlert ? metric.color : .secondary)
+                .foregroundStyle(metric.alertTextColor ?? .secondary)
         }
         .accessibilityElement(children: .combine)
     }

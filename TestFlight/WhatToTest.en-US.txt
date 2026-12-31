@@ -15,7 +15,9 @@ New in this build:
 - UGREEN NAS: RAM and CPU should match its Task Manager. If RAM says "installed", please tell us the version of UGOS.
 - Glances: network traffic is no longer 0, and the hottest part of the processor replaces three single cores.
 - Home Assistant names updates and low batteries, Portainer stopped and unhealthy containers, Nginx Proxy Manager the next certificate that expires.
-- The list shows problems first in each row.
+- Tap a value, then Colors: choose yourself from where it is yellow, orange or red.
+- Settings, Service list: the values in your order (as before), or problems first.
+- iCloud sync: the order of your groups now reaches your other devices. Install this build on all of them.
 
 Also changed: Nginx Proxy Manager, OpenWrt, qBittorrent, Vaultwarden, Home Assistant, Sonarr, Radarr, AdGuard Home, Portainer, Glances and GitHub.
 
