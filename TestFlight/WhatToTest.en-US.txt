@@ -3,6 +3,8 @@ Many services were changed in this version. Please check the ones you use:
 - Does the service still connect, also after an hour? Press Test Connection once too.
 - Do the numbers match the service's own page?
 
+iCloud sync: services you had deleted could come back. Please install this version on all your devices, an older one can still bring them back. If old services are still there, delete them once more on one device.
+
 Most needed, because the connection is new:
 - Proxmox: nodes, storage, failed backups. It should no longer show HTTP 501.
 - Pi-hole 6: use the password of the web page, or an app password with two-factor login.

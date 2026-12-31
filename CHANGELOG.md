@@ -19,6 +19,7 @@ All notable changes to Homelab Service Monitor are documented here.
 - GitHub: only the workflow runs of the default branch count, and a few open issues are no longer orange.
 - UniFi, Proxmox, OpenWrt, qBittorrent, Pi-hole 6 and Vaultwarden keep their login instead of logging in at every check.
 ### Fixed
+- iCloud sync: deleted services came back, because a device with an old list overwrote the newer one in iCloud. Update the app on all your devices.
 - UniFi OS (consoles such as the Dream Machine, and UniFi OS Server): the login was refused.
 - Proxmox showed HTTP 501.
 - Nginx Proxy Manager: certificates that expire soon were never counted.
