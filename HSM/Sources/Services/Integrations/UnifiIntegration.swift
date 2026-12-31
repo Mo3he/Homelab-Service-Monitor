@@ -79,25 +79,29 @@ struct UnifiIntegration: ServiceIntegration {
 
     private struct ServerUpdates {
         let base: String
-        let nextCheck: Date
-        let names: [String]?
+        let read: Date
+        let names: [String]
     }
     private static var serverUpdates: [UUID: ServerUpdates] = [:]
 
-    /// Updates of UniFi itself, nil when unknown. Asked once an hour, and after 5 minutes when it did
-    /// not work. The last answer counts until then: an alert would come again after "Unknown".
+    /// Updates of UniFi itself, nil when unknown. Asked at every check, so that an installed update is
+    /// gone at once. When that fails, the last answer counts for 10 minutes: an alert would come again
+    /// after "Unknown".
     private func serverUpdates(_ session: Session, id: UUID) async -> [String]? {
-        let known = Self.lock.withLock { Self.serverUpdates[id] }.flatMap { $0.base == session.base ? $0 : nil }
-        if let known, Date() < known.nextCheck { return known.names }
         let names: [String]?
         switch session.server {
         case .classic: names = UnifiUpdates.classic(await rows("stat/sysinfo", session))
         case .unifiOS: names = UnifiUpdates.unifiOS(await answer("/api/system", session))
         }
-        let result = ServerUpdates(base: session.base, nextCheck: Date().addingTimeInterval(names == nil ? 300 : 3600),
-                                   names: names ?? known?.names)
-        Self.lock.withLock { Self.serverUpdates[id] = result }
-        return result.names
+        return Self.lock.withLock {
+            if let names {
+                Self.serverUpdates[id] = ServerUpdates(base: session.base, read: Date(), names: names)
+                return names
+            }
+            guard let known = Self.serverUpdates[id], known.base == session.base,
+                  Date().timeIntervalSince(known.read) < 600 else { return nil }
+            return known.names
+        }
     }
 
     private func rows(_ name: String, _ session: Session) async -> [[String: Any]]? {
