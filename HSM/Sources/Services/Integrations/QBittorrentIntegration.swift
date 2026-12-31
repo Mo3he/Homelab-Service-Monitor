@@ -100,13 +100,15 @@ struct QBittorrentIntegration: ServiceIntegration {
         async let torrentsResult = fetchJSON(url: torrentsURL, headers: headers, storesCookies: cookie == nil)
         async let mainDataResult = fetchJSON(url: mainDataURL, headers: headers, storesCookies: cookie == nil)
 
+        let torrents = try? await torrentsResult as? [[String: Any]]
+        let mainData = try? await mainDataResult as? [String: Any]
         var transfer: [String: Any]?
         do {
             transfer = try await transferResult as? [String: Any]
         } catch IntegrationError.authFailed where isSignedIn {
             throw IntegrationError.authFailed   // the session has ended
         } catch {}
-        return (transfer, try? await torrentsResult as? [[String: Any]], try? await mainDataResult as? [String: Any])
+        return (transfer, torrents, mainData)
     }
 
     private func login(base: String, username: String, password: String) async throws -> QBittorrentLogin {

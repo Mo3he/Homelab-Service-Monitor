@@ -73,8 +73,10 @@ struct PiholeIntegration: ServiceIntegration {
                   let blockingURL = URL(string: "\(base)/api/dns/blocking") else { throw IntegrationError.badURL }
             let headers = sid.map { ["X-FTL-SID": $0] } ?? [:]
             async let blocking = fetchJSON(url: blockingURL, headers: headers, storesCookies: false)
-            let answer = try await fetchJSON(url: summaryURL, headers: headers, storesCookies: false)
+            async let summaryResult = fetchJSON(url: summaryURL, headers: headers, storesCookies: false)
+            // Both answers first: throwing earlier cancels the other request.
             let status = try? await blocking as? [String: Any]
+            let answer = try await summaryResult
             if IntegrationHTTP.testSession != nil, let sid { await signOut(base: base, sid: sid) }
             guard let summary = PiholeSummary(version6: answer, blocking: status) else { throw IntegrationError.unexpectedFormat }
             return summary
