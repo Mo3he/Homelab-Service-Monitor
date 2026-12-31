@@ -165,6 +165,42 @@ final class ServiceAddressTests: XCTestCase {
         XCTAssertEqual(UnifiDevices.text(["A", "B", "C", "D"]), "4: A, B +2")
     }
 
+    func testUnifiUpdates() {
+        func system(network: Any = NSNull(), os: Any = NSNull()) -> [String: Any] {
+            ["apps": ["controllers": [["name": "network", "isInstalled": true, "version": "11.1.65", "updateAvailable": network],
+                                      ["name": "protect", "isInstalled": false, "updateAvailable": "7.0.1"]]],
+             "devices": ["unifiOS": [["name": "Server", "firmware": "6.0.24", "updateAvailable": os]]]]
+        }
+        // As sent by UniFi OS Server.
+        let both = UnifiUpdates.unifiOS(system(network: "11.1.69", os: "6.0.27"))
+        XCTAssertEqual(both, ["UniFi Network 11.1.69", "UniFi OS 6.0.27"])
+        XCTAssertEqual(UnifiUpdates.text(server: both, devices: []), "2: UniFi Network 11.1.69, UniFi OS 6.0.27")
+        XCTAssertEqual(UnifiUpdates.text(server: both, devices: ["Rack"]), "3: UniFi Network 11.1.69, UniFi OS 6.0.27 +1")
+        XCTAssertEqual(UnifiUpdates.unifiOS(system()), [])
+        XCTAssertEqual(UnifiUpdates.text(server: [], devices: []), "0")
+
+        // Unknown is not 0.
+        XCTAssertNil(UnifiUpdates.unifiOS(nil))
+        XCTAssertNil(UnifiUpdates.unifiOS(["error": ["code": 403]]))
+        var half = system()
+        half["devices"] = nil
+        XCTAssertNil(UnifiUpdates.unifiOS(half))
+        half = system(network: "11.1.69")
+        half["devices"] = nil
+        XCTAssertEqual(UnifiUpdates.unifiOS(half), ["UniFi Network 11.1.69"])
+        XCTAssertEqual(UnifiUpdates.text(server: nil, devices: []), "Unknown")
+        XCTAssertEqual(UnifiUpdates.text(server: nil, devices: ["Rack"]), "1: Rack (UniFi unknown)")
+
+        let two = ["apps": ["controllers": [[String: Any]]()],
+                   "devices": ["unifiOS": [["name": "Home"], ["name": "Office", "updateAvailable": "6.0.27"]]]]
+        XCTAssertEqual(UnifiUpdates.unifiOS(two), ["Office 6.0.27"])
+
+        XCTAssertEqual(UnifiUpdates.classic([["update_available": true]]), ["UniFi Network"])
+        XCTAssertEqual(UnifiUpdates.classic([["update_available": false]]), [])
+        XCTAssertNil(UnifiUpdates.classic([["version": "10.0.162"]]))
+        XCTAssertNil(UnifiUpdates.classic(nil))
+    }
+
     func testUsualPortIsLeftOut() {
         XCTAssertEqual(ServiceScheme.https.address(host: "a.example", port: 443), "https://a.example")
         XCTAssertEqual(ServiceScheme.http.address(host: "a.example", port: 80), "http://a.example")

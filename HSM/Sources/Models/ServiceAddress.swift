@@ -323,6 +323,47 @@ struct UnifiDevices: Equatable {
     }
 }
 
+/// Updates of UniFi itself: its applications and UniFi OS. nil means unknown, which is not "none".
+enum UnifiUpdates {
+    /// From /api/system of UniFi OS. There `stat/sysinfo` says "no update" also when there is one.
+    static func unifiOS(_ system: Any?) -> [String]? {
+        let root = system as? [String: Any]
+        let applications = (root?["apps"] as? [String: Any])?["controllers"] as? [[String: Any]]
+        let consoles = (root?["devices"] as? [String: Any])?["unifiOS"] as? [[String: Any]]
+
+        var found: [String] = []
+        for application in applications ?? [] where application["isInstalled"] as? Bool != false {
+            guard let version = newVersion(application) else { continue }
+            let name = application["name"] as? String ?? ""
+            found.append("UniFi \(name.isEmpty ? "application" : name.prefix(1).uppercased() + name.dropFirst()) \(version)")
+        }
+        for console in consoles ?? [] {
+            guard let version = newVersion(console) else { continue }
+            let name = (consoles?.count ?? 0) > 1 ? console["name"] as? String : nil
+            found.append("\(name ?? "UniFi OS") \(version)")
+        }
+        return found.isEmpty && (applications == nil || consoles == nil) ? nil : found
+    }
+
+    /// From `stat/sysinfo` of the classic controller.
+    static func classic(_ rows: [[String: Any]]?) -> [String]? {
+        guard let isAvailable = rows?.first?["update_available"] as? Bool else { return nil }
+        return isAvailable ? ["UniFi Network"] : []
+    }
+
+    static func text(server: [String]?, devices: [String]) -> String {
+        guard let server else {
+            return devices.isEmpty ? "Unknown" : UnifiDevices.text(devices) + " (UniFi unknown)"
+        }
+        return UnifiDevices.text(server + devices)
+    }
+
+    /// The new version, or null when there is none.
+    private static func newVersion(_ json: [String: Any]) -> String? {
+        (json["updateAvailable"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
 /// Jellyfin 12 ignores `X-MediaBrowser-Token` unless old sign-in methods are turned on again.
 enum JellyfinAuth {
     static func headers(token: String) -> [String: String] {

@@ -57,10 +57,11 @@ struct UnifiIntegration: ServiceIntegration {
         }
 
         if list != nil {
-            var updates = devices.list.filter(\.hasUpdate).map(\.name)
-            if await hasServerUpdate(session, id: service.id) { updates.insert("UniFi Network", at: 0) }
-            metrics.append(ServiceMetric(label: "Updates", value: UnifiDevices.text(updates), icon: "arrow.down.circle.fill",
-                                         color: updates.isEmpty ? .secondary : .orange, isAlert: !updates.isEmpty))
+            let deviceUpdates = devices.list.filter(\.hasUpdate).map(\.name)
+            let ownUpdates = await serverUpdates(session, id: service.id)
+            let hasUpdates = !deviceUpdates.isEmpty || ownUpdates?.isEmpty == false
+            metrics.append(ServiceMetric(label: "Updates", value: UnifiUpdates.text(server: ownUpdates, devices: deviceUpdates),
+                                         icon: "arrow.down.circle.fill", color: hasUpdates ? .orange : .secondary, isAlert: hasUpdates))
             let interruptions = devices.interruptionText
             metrics.append(ServiceMetric(label: "Interruptions (24 h)", value: interruptions, icon: "bolt.horizontal.fill",
                                          color: interruptions == "0" ? .secondary : .orange, isAlert: interruptions != "0"))
@@ -76,30 +77,39 @@ struct UnifiIntegration: ServiceIntegration {
         await rows("stat/device", session)?.compactMap(UnifiDevice.init)
     }
 
-    private struct ServerUpdate {
+    private struct ServerUpdates {
         let base: String
-        let checked: Date
-        let isAvailable: Bool
+        let nextCheck: Date
+        let names: [String]?
     }
-    private static var serverUpdates: [UUID: ServerUpdate] = [:]
+    private static var serverUpdates: [UUID: ServerUpdates] = [:]
 
-    /// Whether UniFi itself has an update. Asked once an hour.
-    private func hasServerUpdate(_ session: Session, id: UUID) async -> Bool {
-        if let known = Self.lock.withLock({ Self.serverUpdates[id] }), known.base == session.base,
-           Date().timeIntervalSince(known.checked) < 3600 { return known.isAvailable }
-        let isAvailable = await rows("stat/sysinfo", session)?.first?["update_available"] as? Bool ?? false
-        Self.lock.withLock {
-            Self.serverUpdates[id] = ServerUpdate(base: session.base, checked: Date(), isAvailable: isAvailable)
+    /// Updates of UniFi itself, nil when unknown. Asked once an hour, and after 5 minutes when it did
+    /// not work. The last answer counts until then: an alert would come again after "Unknown".
+    private func serverUpdates(_ session: Session, id: UUID) async -> [String]? {
+        let known = Self.lock.withLock { Self.serverUpdates[id] }.flatMap { $0.base == session.base ? $0 : nil }
+        if let known, Date() < known.nextCheck { return known.names }
+        let names: [String]?
+        switch session.server {
+        case .classic: names = UnifiUpdates.classic(await rows("stat/sysinfo", session))
+        case .unifiOS: names = UnifiUpdates.unifiOS(await answer("/api/system", session))
         }
-        return isAvailable
+        let result = ServerUpdates(base: session.base, nextCheck: Date().addingTimeInterval(names == nil ? 300 : 3600),
+                                   names: names ?? known?.names)
+        Self.lock.withLock { Self.serverUpdates[id] = result }
+        return result.names
     }
 
     private func rows(_ name: String, _ session: Session) async -> [[String: Any]]? {
-        guard let url = URL(string: session.base + session.server.path(name)) else { return nil }
-        let answer = await RefusalLog.$current.withValue(nil) {
+        (await answer(session.server.path(name), session) as? [String: Any])?["data"] as? [[String: Any]]
+    }
+
+    /// nil when it cannot be read, which is no refused login.
+    private func answer(_ path: String, _ session: Session) async -> Any? {
+        guard let url = URL(string: session.base + path) else { return nil }
+        return await RefusalLog.$current.withValue(nil) {
             try? await fetchJSON(url: url, headers: ["Cookie": session.cookie], storesCookies: false)
         }
-        return (answer as? [String: Any])?["data"] as? [[String: Any]]
     }
 
     // MARK: - Session
