@@ -8,7 +8,11 @@ struct GenericIntegration: ServiceIntegration {
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
         request.timeoutInterval = 5
-        let (_, response) = try await IntegrationHTTP.session.data(for: request)
+        var (_, response) = try await IntegrationHTTP.session.data(for: request)
+        if CheckRule.needsGet(afterHead: (response as? HTTPURLResponse)?.statusCode) {
+            request.httpMethod = "GET"
+            (_, response) = try await IntegrationHTTP.session.data(for: request)
+        }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         return [ServiceMetric(
             label: "HTTP Status",

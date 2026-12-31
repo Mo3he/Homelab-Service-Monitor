@@ -4,6 +4,12 @@ import XCTest
 final class CheckRulesTests: XCTestCase {
     private let id = UUID()
 
+    func testServersWithoutHeadAreAskedAgainWithGet() {
+        XCTAssertTrue(CheckRule.needsGet(afterHead: 405))
+        XCTAssertTrue(CheckRule.needsGet(afterHead: 501))
+        for code in [200, 302, 401, 404, 500, 503, nil] { XCTAssertFalse(CheckRule.needsGet(afterHead: code)) }
+    }
+
     func testOutageAndRecoveryAreEachReportedOnce() {
         var tracker = StatusChangeTracker()
         let results: [ServiceStatus] = [.online, .offline, .offline, .offline, .online, .online]

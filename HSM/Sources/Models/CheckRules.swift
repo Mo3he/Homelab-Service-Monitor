@@ -12,6 +12,11 @@ enum CheckRule {
         return .online
     }
 
+    /// True when the server does not know HEAD: Home Assistant answers 405, Proxmox 501.
+    static func needsGet(afterHead httpStatusCode: Int?) -> Bool {
+        httpStatusCode == 405 || httpStatusCode == 501
+    }
+
     enum Failure: Equatable {
         case saysNothing
         /// Down only after some more failures in a row. Carries the number so far.
