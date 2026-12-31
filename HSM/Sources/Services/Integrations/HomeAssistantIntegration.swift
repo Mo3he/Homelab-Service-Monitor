@@ -73,7 +73,8 @@ struct HomeAssistantIntegration: ServiceIntegration {
                 value: pendingUpdates.isEmpty ? "Up to date" : UnifiDevices.text(pendingUpdates),
                 icon: "arrow.down.circle.fill",
                 color: pendingUpdates.isEmpty ? .secondary : .orange,
-                isAlert: !pendingUpdates.isEmpty
+                isAlert: !pendingUpdates.isEmpty,
+                names: pendingUpdates
             ))
 
             if let low = HomeAssistantNames.lowBatteries(states) {
@@ -82,7 +83,8 @@ struct HomeAssistantIntegration: ServiceIntegration {
                     value: UnifiDevices.text(low),
                     icon: low.isEmpty ? "battery.100percent" : "battery.25percent",
                     color: low.isEmpty ? .green : .orange,
-                    isAlert: !low.isEmpty
+                    isAlert: !low.isEmpty,
+                    names: low
                 ))
             }
         }

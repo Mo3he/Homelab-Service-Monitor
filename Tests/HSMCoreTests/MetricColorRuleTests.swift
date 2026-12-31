@@ -54,6 +54,25 @@ final class MetricColorRuleTests: XCTestCase {
         XCTAssertEqual(unknown.applying(MetricColorRule(red: 5)).color, .orange)
     }
 
+    func testNoColorAtAll() throws {
+        let updates = ServiceMetric(label: "Updates", value: "2: a, b", icon: "", color: .orange, isAlert: true, names: ["a", "b"])
+        let plain = updates.applying(.off)
+        XCTAssertEqual(plain.color, .secondary)
+        XCTAssertFalse(plain.isProblem)
+        XCTAssertEqual(plain.names, ["a", "b"])
+        XCTAssertFalse(ServiceMetric(label: "State", value: "Unknown", icon: "", color: .red, isAlert: true).applying(.off).isProblem, "needs no number")
+        // It is stored, although it has no limits, and a rule of build 11 can still be read.
+        let defaults = UserDefaults(suiteName: "hsm.test.off")!
+        defaults.removePersistentDomain(forName: "hsm.test.off")
+        let id = UUID()
+        MetricColorRules.set(.off, id, "Updates", defaults)
+        XCTAssertEqual(MetricColorRules.rule(id, "Updates", defaults), .off)
+        let old = try JSONDecoder().decode(MetricColorRule.self, from: Data(#"{"higherIsWorse":true,"yellow":1,"unit":""}"#.utf8))
+        XCTAssertEqual(old.result(for: "1"), .reached(.yellow))
+        // Shown as "41%, 6.6 of 16 GB": limits are in percent.
+        XCTAssertEqual(MetricReading("41%, 6.6 of 16 GB")?.unit, "%")
+    }
+
     func testStoredPerServiceAndLabel() {
         let defaults = UserDefaults(suiteName: "hsm.test.colors")!
         defaults.removePersistentDomain(forName: "hsm.test.colors")

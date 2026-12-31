@@ -62,7 +62,8 @@ struct MetricReading: Equatable {
     }
 }
 
-/// From where on the user wants a value of one service in yellow, orange or red. Without a rule the app decides.
+/// From where on the user wants a value of one service in yellow, orange or red, or that it has no colour at all.
+/// Without a rule the app decides.
 struct MetricColorRule: Codable, Equatable {
     enum Level: String, CaseIterable { case yellow, orange, red }
 
@@ -73,8 +74,12 @@ struct MetricColorRule: Codable, Equatable {
     var red: Double?
     /// The unit of the numbers, as the value showed it when the user typed them.
     var unit = ""
+    /// true: no colour, and never a problem. Optional, because build 11 saved rules without it.
+    var isOff: Bool?
 
-    var isEmpty: Bool { yellow == nil && orange == nil && red == nil }
+    static let off = MetricColorRule(isOff: true)
+
+    var isEmpty: Bool { isOff != true && yellow == nil && orange == nil && red == nil }
 
     subscript(level: Level) -> Double? {
         switch level {
@@ -87,12 +92,15 @@ struct MetricColorRule: Codable, Equatable {
     enum Result: Equatable {
         case reached(Level)
         case normal
+        /// The user wants no colour.
+        case off
         /// No number, or one that cannot be compared with the limits.
         case unknown
     }
 
     /// The worst level that is reached, from its limit on.
     func result(for text: String) -> Result {
+        if isOff == true { return .off }
         guard let reading = MetricReading(text) else { return .unknown }
         for level in Level.allCases.reversed() {
             guard let number = self[level] else { continue }

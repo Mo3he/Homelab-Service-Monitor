@@ -12,7 +12,10 @@ Most needed, because the connection is new:
 - UniFi: use a local account without two-factor login. Dream Machine and other consoles: port 443. UniFi OS Server: port 11443. Classic controller: port 8443.
 
 New in this build:
-- UGREEN NAS: RAM and CPU should match its Task Manager. If RAM says "installed", please tell us the version of UGOS.
+- UGREEN NAS: RAM now shows how much is in use. In the last build it often said only "installed". It should match the Task Manager of the NAS. If it still says "installed", please tell us the version of UGOS.
+- Glances shows every disk, not only one. If Glances runs in a container, it only knows the disks that the container can see.
+- Low batteries, updates and other lists: the page of the service shows all names. For more than six, tap the value.
+- Colors can be off for a value: tap it, then Colors, then Off.
 - Glances: network traffic is no longer 0, and the hottest part of the processor replaces three single cores.
 - Home Assistant names updates and low batteries, Portainer stopped and unhealthy containers, Nginx Proxy Manager the next certificate that expires.
 - Tap a value, then Colors: choose yourself from where it is yellow, orange or red.

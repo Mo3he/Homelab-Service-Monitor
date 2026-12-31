@@ -89,6 +89,24 @@ final class ServiceDetailsTests: XCTestCase {
         XCTAssertEqual(use.memory, 41)
         XCTAssertNil(UGreenUse(["code": 1010, "data": [String: Any]()]).memory)
         XCTAssertNil(UGreenUse(nil).cpu)
+        // `get_all`, as the NAS's own page reads it.
+        let all = UGreenUse(["code": 200, "data": ["overview": ["cpu": [["used_percent": 7]], "mem": [["used_percent": 41]]],
+                                                   "mem": ["structure": ["used": 6, "total": 16, "cache": 5], "series": [["used_percent": 41.2]]]]])
+        XCTAssertEqual([all.cpu, all.memory, all.memoryUsed, all.memoryTotal], [7, 41, 6, 16])
+        XCTAssertEqual(UGreenUse(["data": ["mem": ["series": [["used_percent": 41.2]]]]]).memory, 41.2)
+        XCTAssertEqual(UGreenUse(["data": ["mem": ["structure": ["used": 4, "total": 16]]]]).memory, 25)
+        XCTAssertNil(UGreenUse(["data": ["mem": ["structure": ["used": 4, "total": 0]]]]).memory)
+    }
+
+    func testAllNames() {
+        func long(_ names: [String], _ value: String? = nil) -> String {
+            ServiceMetric(label: "Low batteries", value: value ?? UnifiDevices.text(names), icon: "", names: names).longValue
+        }
+        XCTAssertEqual(long(["A", "B"]), "2: A, B")
+        XCTAssertEqual(long(["A", "B +3", "C", "D"]), "4: A, B +3, C, D")
+        XCTAssertEqual(long(["A", "B", "C"], "3: A, B +1 (UniFi unknown)"), "3: A, B, C (UniFi unknown)")
+        XCTAssertEqual(long(["A", "B", "C", "D", "E", "F", "G"]), "7: A, B +5")
+        XCTAssertEqual(long([]), "0")
     }
 
     func testShownNamesAndRow() {

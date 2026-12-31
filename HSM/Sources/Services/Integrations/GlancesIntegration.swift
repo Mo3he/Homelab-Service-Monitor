@@ -40,19 +40,16 @@ struct GlancesIntegration: ServiceIntegration {
             ))
         }
 
-        let disks = (try? await fs as? [[String: Any]]) ?? []
-        if let root = disks.first(where: { ($0["mnt_point"] as? String) == "/" }) ?? disks.first,
-           let pct = root["percent"] as? Double {
-            let used  = (root["used"]  as? Int).map { formatBytes($0) } ?? ""
-            let size  = (root["size"]  as? Int).map { formatBytes($0) } ?? ""
+        let disks = GlancesDisk.list((try? await fs as? [[String: Any]]) ?? [])
+        for disk in disks {
             metrics.append(ServiceMetric(
-                label: "Disk",
-                value: size.isEmpty ? String(format: "%.1f%%", pct) : "\(used) / \(size)",
+                label: disk.label,
+                value: disk.size > 0 ? "\(formatBytes(disk.used)) / \(formatBytes(disk.size))" : String(format: "%.1f%%", disk.percent),
                 icon: "internaldrive",
-                color: gaugeColor(pct, warn: 80, crit: 95)
+                color: gaugeColor(disk.percent, warn: 80, crit: 95)
             ))
         }
-        if let fullest = FullestDisk(disks) {
+        if disks.count > 1, let fullest = disks.max(by: { ($0.percent, $1.path) < ($1.percent, $0.path) }) {
             metrics.append(ServiceMetric(
                 label: "Fullest disk",
                 value: String(format: "%.0f%% ", fullest.percent) + fullest.path,
@@ -112,7 +109,7 @@ struct GlancesIntegration: ServiceIntegration {
             let warnings = glancesWarnings(list)
             metrics.append(ServiceMetric(label: "Warnings", value: UnifiDevices.text(warnings),
                                          icon: warnings.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                         color: warnings.isEmpty ? .green : .orange, isAlert: !warnings.isEmpty))
+                                         color: warnings.isEmpty ? .green : .orange, isAlert: !warnings.isEmpty, names: warnings))
         }
 
         if let list = try? await containers as? [[String: Any]], !list.isEmpty {
@@ -163,6 +160,7 @@ struct GlancesIntegration: ServiceIntegration {
         let kb = Double(bytes) / 1024
         let mb = kb / 1024
         let gb = mb / 1024
+        if gb >= 1024 { return String(format: "%.1f TB", gb / 1024) }
         if gb >= 1  { return String(format: "%.1f GB", gb) }
         if mb >= 1  { return String(format: "%.0f MB", mb) }
         return String(format: "%.0f KB", kb)

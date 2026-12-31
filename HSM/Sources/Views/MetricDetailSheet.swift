@@ -23,7 +23,11 @@ struct MetricDetailSheet: View {
     private var colorRule: MetricColorRule? { MetricColorRules.rule(serviceID, opened.label) }
     /// "Up to date" has no number now, but may have had one before.
     private var hasNumber: Bool {
-        colorRule != nil || MetricReading(metric.value) != nil || history.contains { MetricReading($0.value) != nil }
+        MetricReading(metric.value) != nil || history.contains { MetricReading($0.value) != nil }
+    }
+    private var colorText: String {
+        guard let colorRule else { return "Automatic" }
+        return colorRule.isOff == true ? "Off" : "My limits"
     }
     private func limitText(_ rule: MetricColorRule, _ level: MetricColorRule.Level) -> String? {
         rule[level].map { "\(rule.higherIsWorse ? "\u{2265}" : "\u{2264}") \(formatThresholdValue($0))\(rule.unit.isEmpty || rule.unit == "%" ? "" : " ")\(rule.unit)" }
@@ -136,16 +140,23 @@ struct MetricDetailSheet: View {
                         }
                     }
                     .buttonStyle(.wholeRow)
-                    if hasNumber {
-                        Button { configuringColors = true } label: {
-                            HStack {
-                                Label("Colors", systemImage: "paintpalette")
-                                Spacer()
-                                Text(colorRule == nil ? "Automatic" : "My limits").foregroundStyle(.secondary)
-                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
-                            }
+                    Button { configuringColors = true } label: {
+                        HStack {
+                            Label("Colors", systemImage: "paintpalette")
+                            Spacer()
+                            Text(colorText).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
                         }
-                        .buttonStyle(.wholeRow)
+                    }
+                    .buttonStyle(.wholeRow)
+                }
+
+                // The value names only the first few.
+                if metric.names.count > 1 {
+                    Section("All \(metric.names.count)") {
+                        ForEach(Array(metric.names.enumerated()), id: \.offset) { _, name in
+                            Text(name).textSelection(.enabled)
+                        }
                     }
                 }
 
@@ -191,7 +202,9 @@ struct MetricDetailSheet: View {
                 }
 
                 // Thresholds
-                if let rule = colorRule {
+                if colorRule?.isOff == true {
+                    EmptyView()
+                } else if let rule = colorRule {
                     Section("My limits") {
                         ForEach(MetricColorRule.Level.allCases, id: \.self) { level in
                             if let text = limitText(rule, level) {
@@ -240,7 +253,7 @@ struct MetricDetailSheet: View {
                 }
             }
             .sheet(isPresented: $configuringColors) {
-                MetricColorSheet(metric: metric, serviceID: serviceID, vm: vm)
+                MetricColorSheet(metric: metric, hasNumber: hasNumber, serviceID: serviceID, vm: vm)
             }
             .sheet(isPresented: $configuringAlert) {
                 MetricAlertConfigSheet(metric: metric, serviceID: serviceID, vm: vm)
@@ -259,6 +272,7 @@ enum MetricDescriptions {
     }
 
     static func description(for label: String) -> String? {
+        if label.hasPrefix("Disk /") { return "Storage space used on this disk." }
         switch label.lowercased() {
         case "cpu":               return "Current processor utilization across all cores. High sustained CPU usage can cause slowdowns and instability."
         case "ram":               return "How much physical memory is in use. When RAM fills up, the system may start swapping to disk, significantly slowing performance."

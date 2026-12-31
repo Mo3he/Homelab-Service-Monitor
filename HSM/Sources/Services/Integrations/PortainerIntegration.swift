@@ -17,7 +17,7 @@ struct PortainerIntegration: ServiceIntegration {
         let down = endpoints.filter(isPortainerEnvironmentDown).map { $0["Name"] as? String ?? "Environment" }
         metrics.append(ServiceMetric(label: "Environments down", value: UnifiDevices.text(down),
                                      icon: down.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                     color: down.isEmpty ? .green : .orange, isAlert: !down.isEmpty))
+                                     color: down.isEmpty ? .green : .orange, isAlert: !down.isEmpty, names: down))
 
         // Fetch containers for each endpoint
         var running = 0, unhealthy: [String] = [], stopped: [String] = []
@@ -45,8 +45,8 @@ struct PortainerIntegration: ServiceIntegration {
         }
         if running + unhealthy.count + stopped.count > 0 {
             metrics.append(ServiceMetric(label: "Running", value: "\(running)", icon: "play.circle.fill", color: .green))
-            metrics.append(ServiceMetric(label: "Unhealthy", value: UnifiDevices.text(unhealthy.sorted()), icon: "exclamationmark.circle.fill", color: unhealthy.isEmpty ? .secondary : .orange, isAlert: !unhealthy.isEmpty))
-            metrics.append(ServiceMetric(label: "Stopped", value: UnifiDevices.text(stopped.sorted()), icon: "stop.circle.fill", color: .secondary))
+            metrics.append(ServiceMetric(label: "Unhealthy", value: UnifiDevices.text(unhealthy.sorted()), icon: "exclamationmark.circle.fill", color: unhealthy.isEmpty ? .secondary : .orange, isAlert: !unhealthy.isEmpty, names: unhealthy.sorted()))
+            metrics.append(ServiceMetric(label: "Stopped", value: UnifiDevices.text(stopped.sorted()), icon: "stop.circle.fill", color: .secondary, names: stopped.sorted()))
         }
         if let images { metrics.append(ServiceMetric(label: "Images", value: "\(images)", icon: "photo.stack.fill", color: .secondary)) }
         if let volumes { metrics.append(ServiceMetric(label: "Volumes", value: "\(volumes)", icon: "externaldrive.fill", color: .secondary)) }

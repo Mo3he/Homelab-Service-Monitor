@@ -194,6 +194,8 @@ final class LiveDataStore: ObservableObject {
         var icon: String
         var colorName: String
         var isAlert: Bool
+        /// Missing in files of older versions.
+        var names: [String]?
 
         init(from metric: ServiceMetric) {
             self.label = metric.label
@@ -201,11 +203,12 @@ final class LiveDataStore: ObservableObject {
             self.icon = metric.icon
             self.colorName = PersistedMetric.colorToName(metric.color)
             self.isAlert = metric.isAlert
+            self.names = metric.names.isEmpty ? nil : metric.names
         }
 
         func toServiceMetric() -> ServiceMetric {
             ServiceMetric(label: label, value: value, icon: icon,
-                          color: PersistedMetric.nameToColor(colorName), isAlert: isAlert)
+                          color: PersistedMetric.nameToColor(colorName), isAlert: isAlert, names: names ?? [])
         }
 
         private static func colorToName(_ color: Color) -> String {

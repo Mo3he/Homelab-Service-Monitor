@@ -228,7 +228,7 @@ struct ServiceDetailContent: View {
                     .accessibilityLabel("Alert set")
             }
             Spacer(minLength: 8)
-            Text(metric.value)
+            Text(metric.longValue)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
                 .foregroundStyle(metric.alertTextColor ?? .secondary)

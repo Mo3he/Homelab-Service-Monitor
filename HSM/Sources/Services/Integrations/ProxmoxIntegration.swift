@@ -29,7 +29,7 @@ struct ProxmoxIntegration: ServiceIntegration {
         if nodeCount > 1 {
             metrics.append(ServiceMetric(label: "Nodes offline", value: UnifiDevices.text(cluster.offlineNodes),
                                          icon: offline == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                         color: offline == 0 ? .green : .orange, isAlert: offline > 0))
+                                         color: offline == 0 ? .green : .orange, isAlert: offline > 0, names: cluster.offlineNodes))
         }
         if cluster.guests > 0 {
             // Not a warning: some are off on purpose.

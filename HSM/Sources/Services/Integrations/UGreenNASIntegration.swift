@@ -69,7 +69,7 @@ struct UGreenNASIntegration: ServiceIntegration {
 
         async let machineResult  = fetchJSON(url: URL(string: "\(base)/ugreen/v1/sysinfo/machine/common?token=\(t)")!)
         async let firmwareResult = fetchJSON(url: URL(string: "\(base)/ugreen/v1/firmware/version/is_new?token=\(t)")!)
-        async let useResult      = fetchJSON(url: URL(string: "\(base)/ugreen/v1/taskmgr/stat/overview?token=\(t)")!)
+        async let useResult      = fetchJSON(url: URL(string: "\(base)/ugreen/v1/taskmgr/stat/get_all?token=\(t)")!)
         async let volumesResult  = fetchJSON(url: URL(string: "\(base)/ugreen/v1/filemgr/getVolumes?token=\(t)")!)
 
         var metrics: [ServiceMetric] = []
@@ -80,7 +80,10 @@ struct UGreenNASIntegration: ServiceIntegration {
                 return [ServiceMetric(label: "Session expired", value: hint, icon: "lock.rotation", color: .orange, isAlert: true)]
             }
             if let data = machine["data"] as? [String: Any] {
-                let use = UGreenUse(try? await useResult)
+                var use = UGreenUse(try? await useResult)
+                if use.memory == nil {
+                    use = UGreenUse(try? await fetchJSON(url: URL(string: "\(base)/ugreen/v1/taskmgr/stat/overview?token=\(t)")!))
+                }
                 if let common = data["common"] as? [String: Any] {
                     if let v = common["system_version"] as? String, !v.isEmpty {
                         metrics.append(ServiceMetric(label: "OS Version", value: v, icon: "tag.fill", color: .secondary))
@@ -103,7 +106,8 @@ struct UGreenNASIntegration: ServiceIntegration {
                         let total = mems.compactMap { $0["size"] as? Int }.reduce(0, +)
                         let size = String(format: "%.0f GB", Double(total) / 1_073_741_824)
                         if let used = use.memory {
-                            metrics.append(ServiceMetric(label: "RAM", value: String(format: "%.0f%%", used) + (total > 0 ? " of \(size)" : ""),
+                            metrics.append(ServiceMetric(label: "RAM", value: String(format: "%.0f%%", used) + (use.memoryUsed.map { String(format: ", %.1f", $0 / 1_073_741_824) } ?? "")
+                                                            + (total > 0 ? " of \(size)" : ""),
                                                          icon: "memorychip.fill", color: used >= 90 ? .red : used >= 75 ? .orange : .green))
                         } else if total > 0 {
                             metrics.append(ServiceMetric(label: "RAM", value: "\(size) installed", icon: "memorychip.fill", color: .secondary))

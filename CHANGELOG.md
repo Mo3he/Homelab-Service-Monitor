@@ -13,10 +13,13 @@ All notable changes to Homelab Service Monitor are documented here.
 - Proxmox: nodes offline, fullest storage and failed backups in the last 24 hours.
 - Problems that Sonarr and Radarr report, AdGuard Home protection, Portainer environments that are down, the fullest disk in Glances, and qBittorrent torrents with errors.
 - Names instead of only numbers: updates and low batteries in Home Assistant, stopped and unhealthy containers in Portainer, and the next certificate that expires in Nginx Proxy Manager.
-- UGREEN NAS: processor and memory in use, and how full each volume is.
+- UGREEN NAS: processor and memory in use (also in GB), and how full each volume is.
 - Glances: hottest sensor, warnings, containers and uptime.
 - Your own limits for the color of a value: tap the value, then Colors, and choose from where it is yellow, orange or red.
 - Settings, Service list: the values in each row in your order, or problems first.
+- Colors can also be off for a value. It then has no color and never counts as a problem.
+- The page of a service shows all names, such as every low battery. For long lists such as "9: Door, Lock +7", tap the value.
+- Glances: every disk, not only the main one.
 ### Changed
 - The response time turns orange from 500 ms instead of 100 ms, or from the limit you set for the service.
 - Glances: the hottest part of the processor instead of three cores. An alert on one core now watches that value.

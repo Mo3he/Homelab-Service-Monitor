@@ -124,15 +124,20 @@ final class ServiceReadingsTests: XCTestCase {
         XCTAssertFalse(isPortainerEnvironmentDown(["Type": 7, "Status": 2, "Heartbeat": true]))
     }
 
-    func testFullestDisk() {
+    func testGlancesDisks() {
         func disk(_ path: String, _ percent: Double, _ device: String, _ type: String = "ext4") -> [String: Any] {
-            ["mnt_point": path, "percent": percent, "device_name": device, "fs_type": type]
+            ["mnt_point": path, "percent": percent, "device_name": device, "fs_type": type, "used": 5, "size": 10]
         }
         let root = disk("/", 40, "/dev/sda1")
-        let fullest = FullestDisk([root, disk("/etc/hosts", 40, "/dev/sda1"), disk("/snap/core", 100, "/dev/loop1", "squashfs"), disk("/data", 96.5, "/dev/sdb1")])
-        XCTAssertEqual(fullest?.path, "/data")
-        XCTAssertEqual(fullest?.percent, 96.5)
-        XCTAssertNil(FullestDisk([root, disk("/etc/hosts", 40, "/dev/sda1")]), "one disk")
+        let disks = GlancesDisk.list([disk("/data", 96.5, "/dev/sdb1"), root, disk("/etc/hosts", 40, "/dev/sda1"),
+                                      disk("/snap/core", 100, "/dev/loop1", "squashfs"), disk("/backup", 10, "/dev/sdc1")])
+        XCTAssertEqual(disks.map(\.label), ["Disk", "Disk /backup", "Disk /data"])
+        XCTAssertEqual(disks.map(\.path), ["/", "/backup", "/data"])
+        XCTAssertEqual(disks.map(\.percent), [40, 10, 96.5])
+        let container = GlancesDisk.list([disk("/etc/hostname", 11, "/dev/a"), disk("/etc/hosts", 11, "/dev/a"), disk("/data", 20, "/dev/b")])
+        XCTAssertEqual(container.map(\.path), ["/etc/hosts", "/data"], "without / the first that Glances names stays the main one")
+        XCTAssertEqual(container.map(\.label), ["Disk", "Disk /data"])
+        XCTAssertEqual(GlancesDisk.list([]), [])
     }
 
     func testOpenWrtAnswers() {

@@ -9,8 +9,15 @@ struct ServiceMetric: Identifiable {
     var icon: String
     var color: Color = .primary
     var isAlert: Bool = false
+    /// Everything the value is about, when it has room for only a few: "3: Door 12%, Lock 8% +1".
+    var names: [String] = []
 
     var title: String { metricTitle(label) }
+    /// For a page with room: "4: A, B, C, D" instead of "4: A, B +2". Longer lists are in the sheet of the value.
+    var longValue: String {
+        guard (3...6).contains(names.count), let more = value.range(of: ", \(names[1]) +\(names.count - 2)") else { return value }
+        return value.replacingCharacters(in: more, with: names.dropFirst().map { ", " + $0 }.joined())
+    }
     var isProblem: Bool { isAlert || color == .red || color == .orange }
 
     /// A setting of the user. Off: the row in the list has the order of the service's own page.
@@ -37,6 +44,7 @@ struct ServiceMetric: Identifiable {
         switch rule.result(for: value) {
         case .reached(let level): (copy.color, copy.isAlert) = (level.color, true)
         case .normal:             (copy.color, copy.isAlert) = (.green, false)
+        case .off:                (copy.color, copy.isAlert) = (.secondary, false)
         case .unknown:            break
         }
         return copy

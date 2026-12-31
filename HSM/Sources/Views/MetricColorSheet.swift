@@ -1,24 +1,30 @@
 import SwiftUI
 
-/// Lets the user choose from where on a value is yellow, orange or red.
+/// Lets the user choose from where on a value is yellow, orange or red, or that it has no colour.
 struct MetricColorSheet: View {
+    private enum Mode { case automatic, limits, off }
+
     let metric: ServiceMetric
+    /// Limits need a number.
+    let hasNumber: Bool
     let serviceID: UUID
     @ObservedObject var vm: HomeViewModel
     @Environment(\.dismiss) private var dismiss
 
-    @State private var isCustom: Bool
+    @State private var mode: Mode
     @State private var higherIsWorse: Bool
     @State private var texts: [MetricColorRule.Level: String]
     private let unit: String
 
-    init(metric: ServiceMetric, serviceID: UUID, vm: HomeViewModel) {
+    init(metric: ServiceMetric, hasNumber: Bool, serviceID: UUID, vm: HomeViewModel) {
         self.metric = metric
+        self.hasNumber = hasNumber
         self.serviceID = serviceID
         self.vm = vm
         let rule = MetricColorRules.rule(serviceID, metric.label)
-        unit = rule?.unit ?? MetricReading(metric.value)?.unit ?? ""
-        _isCustom = State(initialValue: rule != nil)
+        let own = rule?.isOff == true ? nil : rule
+        unit = own?.unit ?? MetricReading(metric.value)?.unit ?? ""
+        _mode = State(initialValue: rule == nil ? .automatic : rule?.isOff == true ? .off : .limits)
         _higherIsWorse = State(initialValue: rule?.higherIsWorse ?? !metric.value.contains(" free"))
         var texts: [MetricColorRule.Level: String] = [:]
         for level in MetricColorRule.Level.allCases { texts[level] = rule?[level].map { formatThresholdValue($0) } ?? "" }
@@ -30,16 +36,33 @@ struct MetricColorSheet: View {
         Double((texts[level] ?? "").replacingOccurrences(of: ",", with: "."))
     }
 
-    private var rule: MetricColorRule {
+    private var limits: MetricColorRule {
         MetricColorRule(higherIsWorse: higherIsWorse, yellow: number(.yellow), orange: number(.orange), red: number(.red), unit: unit)
     }
 
     /// A text that is no number must not be dropped silently.
     private var isValid: Bool {
-        !isCustom || (!rule.isEmpty && MetricColorRule.Level.allCases.allSatisfy { (texts[$0] ?? "").isEmpty || number($0) != nil })
+        mode != .limits || (!limits.isEmpty && MetricColorRule.Level.allCases.allSatisfy { (texts[$0] ?? "").isEmpty || number($0) != nil })
     }
 
-    private var preview: Color { isCustom && isValid ? metric.applying(rule).color : metric.color }
+    /// What Save stores. nil: the app chooses.
+    private var rule: MetricColorRule? {
+        switch mode {
+        case .automatic: return nil
+        case .limits:    return limits
+        case .off:       return .off
+        }
+    }
+
+    private var preview: Color { isValid ? metric.applying(rule).color : metric.color }
+
+    private var modeText: String {
+        switch mode {
+        case .automatic: return "The app chooses the color."
+        case .limits:    return ""
+        case .off:       return "The value has no color and never counts as a problem, also not for an alert \u{201C}When flagged\u{201D}."
+        }
+    }
 
     private var reading: String {
         guard let reading = MetricReading(metric.value) else { return "" }
@@ -63,16 +86,17 @@ struct MetricColorSheet: View {
                 }
 
                 Section {
-                    Picker("Colors", selection: $isCustom) {
-                        Text("Automatic").tag(false)
-                        Text("My limits").tag(true)
+                    Picker("Colors", selection: $mode) {
+                        Text("Automatic").tag(Mode.automatic)
+                        if hasNumber || mode == .limits { Text("My limits").tag(Mode.limits) }
+                        Text("Off").tag(Mode.off)
                     }
                     .pickerStyle(.segmented)
                 } footer: {
-                    if !isCustom { Text("The app chooses the color.") }
+                    if mode != .limits { Text(modeText) }
                 }
 
-                if isCustom {
+                if mode == .limits {
                     Section {
                         Picker("Worse when", selection: $higherIsWorse) {
                             Text("Higher").tag(true)
@@ -104,7 +128,7 @@ struct MetricColorSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        vm.setMetricColorRule(isCustom ? rule : nil, serviceID: serviceID, label: metric.label)
+                        vm.setMetricColorRule(rule, serviceID: serviceID, label: metric.label)
                         dismiss()
                     }
                     .disabled(!isValid)

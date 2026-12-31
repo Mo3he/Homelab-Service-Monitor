@@ -18,7 +18,8 @@ struct UnifiIntegration: ServiceIntegration {
         if let offline = devices.offline, let text = devices.offlineText {
             metrics.append(ServiceMetric(label: "Devices offline", value: text,
                                          icon: offline == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                         color: offline == 0 ? .green : .orange, isAlert: offline > 0))
+                                         color: offline == 0 ? .green : .orange, isAlert: offline > 0,
+                                         names: devices.list.filter(\.isOffline).map(\.name)))
         }
         for (label, icon, count) in [("Access points", "wifi.router.fill", devices.accessPoints),
                                      ("Switches", "switch.2", devices.switches)] {
@@ -61,10 +62,12 @@ struct UnifiIntegration: ServiceIntegration {
             let ownUpdates = await serverUpdates(session, id: service.id)
             let hasUpdates = !deviceUpdates.isEmpty || ownUpdates?.isEmpty == false
             metrics.append(ServiceMetric(label: "Updates", value: UnifiUpdates.text(server: ownUpdates, devices: deviceUpdates),
-                                         icon: "arrow.down.circle.fill", color: hasUpdates ? .orange : .secondary, isAlert: hasUpdates))
+                                         icon: "arrow.down.circle.fill", color: hasUpdates ? .orange : .secondary, isAlert: hasUpdates,
+                                         names: (ownUpdates ?? []) + deviceUpdates))
             let interruptions = devices.interruptionText
             metrics.append(ServiceMetric(label: "Interruptions (24 h)", value: interruptions, icon: "bolt.horizontal.fill",
-                                         color: interruptions == "0" ? .secondary : .orange, isAlert: interruptions != "0"))
+                                         color: interruptions == "0" ? .secondary : .orange, isAlert: interruptions != "0",
+                                         names: devices.interruptionNames))
         }
 
         return metrics

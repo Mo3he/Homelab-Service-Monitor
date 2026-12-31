@@ -310,6 +310,11 @@ struct UnifiDevices: Equatable {
         return Self.text([device.name + (device.interruption == .restarted ? " restarted" : " lost contact")])
     }
 
+    /// Each device with what happened to it.
+    var interruptionNames: [String] {
+        list.compactMap { device in device.interruption.map { device.name + ($0 == .restarted ? " restarted" : " lost contact") } }
+    }
+
     /// The access point with the lowest rating.
     var worst: (name: String, experience: Int)? {
         list.compactMap { device in device.experience.map { (device.name, $0) } }.min { $0.1 < $1.1 }

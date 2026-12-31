@@ -243,30 +243,35 @@ func isPortainerEnvironmentDown(_ environment: [String: Any]) -> Bool {
     return environment["Status"] as? Int == 2
 }
 
-/// The disk that is the fullest, from the `fs` list of Glances.
-struct FullestDisk: Equatable {
-    let percent: Double
+/// A disk that Glances knows, from `fs`.
+struct GlancesDisk: Equatable {
     let path: String
+    let percent: Double
+    let used: Int
+    let size: Int
+    /// "Disk" for the main one, as before there were others: alerts, order and hidden values use this name.
+    var label = "Disk"
 
-    /// nil with fewer than two disks: "Disk" shows the only one.
-    init?(_ list: [[String: Any]]) {
-        var disks: [String: FullestDisk] = [:]
-        for item in list {
+    /// Every disk once, the main one first.
+    static func list(_ items: [[String: Any]]) -> [GlancesDisk] {
+        var found: [String: GlancesDisk] = [:]
+        for item in items {
             guard let path = item["mnt_point"] as? String, let percent = (item["percent"] as? NSNumber)?.doubleValue,
                   // Read-only images are always full.
                   !["squashfs", "iso9660", "erofs"].contains(item["fs_type"] as? String ?? "") else { continue }
             // In a container one disk is there several times, such as for /etc/hosts.
             let device = item["device_name"] as? String ?? path
-            if let known = disks[device], known.path.count <= path.count { continue }
-            disks[device] = FullestDisk(percent: percent, path: path)
+            if let known = found[device], (known.path.count, known.path) <= (path.count, path) { continue }
+            found[device] = GlancesDisk(path: path, percent: percent, used: (item["used"] as? NSNumber)?.intValue ?? 0,
+                                        size: (item["size"] as? NSNumber)?.intValue ?? 0)
         }
-        guard disks.count > 1, let fullest = disks.values.max(by: { ($0.percent, $1.path) < ($1.percent, $0.path) }) else { return nil }
-        self = fullest
-    }
-
-    private init(percent: Double, path: String) {
-        self.percent = percent
-        self.path = path
+        var disks = found.values.sorted { $0.path < $1.path }
+        // The one with "/", otherwise the first that Glances names.
+        let first = items.first { $0["mnt_point"] as? String == "/" } ?? items.first
+        let main = first.flatMap { found[$0["device_name"] as? String ?? $0["mnt_point"] as? String ?? ""] }
+        if let main, let index = disks.firstIndex(of: main) { disks.insert(disks.remove(at: index), at: 0) }
+        for index in disks.indices.dropFirst() { disks[index].label = "Disk \(disks[index].path)" }
+        return disks
     }
 }
 
@@ -642,17 +647,31 @@ func containerName(_ container: [String: Any]) -> String {
     return name ?? (container["Id"] as? String).map { String($0.prefix(12)) } ?? "Container"
 }
 
-/// How busy a UGREEN NAS is, from `taskmgr/stat/overview`, which its Task Manager shows. Percent.
+/// How much of a UGREEN NAS is in use, from `taskmgr/stat/get_all`, or from the shorter `stat/overview`.
 struct UGreenUse: Equatable {
     let cpu: Double?
     let memory: Double?
+    /// In bytes. nil when only the percentage is known.
+    let memoryUsed: Double?
+    let memoryTotal: Double?
 
     init(_ answer: Any?) {
-        let overview = ((answer as? [String: Any])?["data"] as? [String: Any])?["overview"] as? [String: Any]
+        let data = (answer as? [String: Any])?["data"] as? [String: Any]
+        let overview = data?["overview"] as? [String: Any]
+        func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init) }
+        /// The overview has a list for each part, the part itself has one named "series".
         func percent(_ part: String) -> Double? {
-            ((overview?[part] as? [[String: Any]])?.first?["used_percent"] as? NSNumber)?.doubleValue
+            let lists = [overview?[part], (data?[part] as? [String: Any])?["series"]]
+            return lists.lazy.compactMap { number((($0 as? [[String: Any]])?.first ?? $0 as? [String: Any])?["used_percent"]) }.first
+        }
+        let structure = (data?["mem"] as? [String: Any])?["structure"] as? [String: Any]
+        if let used = number(structure?["used"]), let total = number(structure?["total"]), total > 0 {
+            (memoryUsed, memoryTotal) = (used, total)
+            memory = percent("mem") ?? used / total * 100
+        } else {
+            (memoryUsed, memoryTotal) = (nil, nil)
+            memory = percent("mem")
         }
         cpu = percent("cpu")
-        memory = percent("mem")
     }
 }
