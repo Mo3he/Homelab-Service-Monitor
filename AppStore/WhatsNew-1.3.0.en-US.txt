@@ -1,0 +1,33 @@
+UPDATE ALL YOUR DEVICES
+With iCloud sync, a device with an older version can bring back services you deleted, or lose the order of your groups. Both are fixed here.
+
+YOUR CHOICE
+• Colors: tap a value and choose from which number it turns yellow, orange or red
+• The values in the list in your own order, or problems first
+
+NAMES INSTEAD OF NUMBERS
+• Home Assistant: which updates are waiting and which batteries are low
+• Portainer: which containers are stopped or unhealthy
+• Nginx Proxy Manager: which certificate expires next, and when
+• UniFi: which devices are offline or lost contact
+
+NEWLY SUPPORTED
+• Pi-hole 6
+• TrueNAS 26 (over HTTPS)
+• UniFi OS consoles such as the Dream Machine, and UniFi OS Server
+
+MORE USEFUL VALUES
+• UGREEN NAS: processor and memory in use
+• Proxmox: offline nodes, fullest storage and failed backups
+• Glances: network traffic, hottest sensor, warnings
+• Sonarr and Radarr: the problems they report themselves
+• AdGuard Home: whether protection is on
+
+FIXED
+• Proxmox showed HTTP 501
+• OpenWrt showed a lost internet connection as connected
+• Certificates that expire soon were not counted
+• Wrong torrent counts in qBittorrent
+• The Vaultwarden admin token had no effect
+
+Thank you to everyone who reported a problem.
