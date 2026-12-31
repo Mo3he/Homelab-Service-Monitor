@@ -154,15 +154,67 @@ enum QBittorrentLogin: Equatable {
     /// The session cookie is "SID", or "QBT_SID_<port>" on newer servers. A proxy can add its own
     /// cookies, which URLSession joins into one line with commas.
     static func sessionCookie(in header: String?) -> String? {
+        SetCookie.first(in: header) { $0 == "SID" || $0.hasPrefix("QBT_SID_") }
+    }
+}
+
+/// Reads a `Set-Cookie` header, in which URLSession joins several cookies into one line with commas.
+enum SetCookie {
+    /// The first cookie with a value whose name fits, as "NAME=value", without attributes such as Path.
+    static func first(in header: String?, where fits: (String) -> Bool) -> String? {
         guard let header else { return nil }
         for part in header.components(separatedBy: CharacterSet(charactersIn: ";,")) {
             let pair = part.trimmingCharacters(in: .whitespaces)
             guard let equals = pair.firstIndex(of: "=") else { continue }
-            let name = pair[..<equals]
-            let value = pair[pair.index(after: equals)...]
-            if (name == "SID" || name.hasPrefix("QBT_SID_")) && !value.isEmpty { return pair }
+            if fits(String(pair[..<equals])), pair.index(after: equals) != pair.endIndex { return pair }
         }
         return nil
+    }
+}
+
+/// The two kinds of UniFi server. UniFi OS runs on consoles such as the Dream Machine and in UniFi
+/// OS Server; there the Network application sits behind a prefix and UniFi OS does the login.
+enum UnifiServer: Equatable {
+    case classic, unifiOS
+
+    /// The classic controller answers /status with JSON, also without a login. UniFi OS sends its web page.
+    init(statusAnswer: Data) {
+        let root = (try? JSONSerialization.jsonObject(with: statusAnswer)) as? [String: Any]
+        self = root?["meta"] is [String: Any] ? .classic : .unifiOS
+    }
+
+    var loginPath: String { self == .classic ? "/api/login" : "/api/auth/login" }
+    var healthPath: String { (self == .classic ? "" : "/proxy/network") + "/api/s/default/stat/health" }
+}
+
+/// Reads the answer of a UniFi login request.
+enum UnifiLogin: Equatable {
+    /// `cookie` is "NAME=value".
+    case accepted(cookie: String)
+    case refused
+    /// The account has two-factor login, which the app cannot answer.
+    case secondStepNeeded
+    /// Too many logins in a short time.
+    case tooMany
+    case unexpected(statusCode: Int)
+
+    init(server: UnifiServer, statusCode: Int, setCookie: String?, body: String) {
+        let text = body.lowercased()
+        switch statusCode {
+        case 200..<300:
+            let cookie = SetCookie.first(in: setCookie) {
+                server == .classic ? $0 == "unifises" : $0 == "TOKEN" || $0.hasSuffix("_TOKEN")
+            }
+            self = cookie.map { .accepted(cookie: $0) } ?? .unexpected(statusCode: statusCode)
+        case 499:
+            self = .secondStepNeeded
+        case 400 where server == .classic, 401, 403:
+            self = text.contains("2fa") || text.contains("mfa") ? .secondStepNeeded : .refused
+        case 429:
+            self = .tooMany
+        default:
+            self = .unexpected(statusCode: statusCode)
+        }
     }
 }
 

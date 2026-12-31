@@ -215,7 +215,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .openWrt:       return "Default username is root."
         case .nginxProxyMgr: return "Use your Nginx Proxy Manager login email and password."
         case .proxmox:       return "Use your Proxmox username (e.g. root@pam) and password."
-        case .unifi:         return "Use your Unifi Controller login credentials."
+        case .unifi:         return "Use a local UniFi account without two-factor login. Usual ports: 443 for a UniFi console such as the Dream Machine, 11443 for UniFi OS Server, 8443 for the classic controller."
         case .axisCameraStation: return "Use an AXIS Camera Station user account. The user must have permission to view server/system status (Configuration → Security → User permissions in the ACS client)."
         case .nextcloud:     return "Use your Nextcloud username and an app password (Settings → Security → Devices & sessions)."
         case .ugreenNas:     return "Use your UGOS Pro login credentials. If 2FA is enabled, open your authenticator app and enter the current 6-digit code. It is only needed once - after that HSM logs in with just your username and password."

@@ -69,6 +69,38 @@ final class ServiceAddressTests: XCTestCase {
         XCTAssertEqual(QBittorrentLogin(statusCode: 502, setCookie: nil, body: ""), .unexpected(statusCode: 502))
     }
 
+    func testUnifiServer() {
+        let classic = UnifiServer(statusAnswer: Data(#"{"meta":{"rc":"ok","up":true},"data":[]}"#.utf8))
+        XCTAssertEqual(classic, .classic)
+        XCTAssertEqual(classic.loginPath, "/api/login")
+        XCTAssertEqual(classic.healthPath, "/api/s/default/stat/health")
+        let os = UnifiServer(statusAnswer: Data("<!doctype html><html>".utf8))
+        XCTAssertEqual(os, .unifiOS)
+        XCTAssertEqual(os.loginPath, "/api/auth/login")
+        XCTAssertEqual(os.healthPath, "/proxy/network/api/s/default/stat/health")
+        XCTAssertEqual(UnifiServer(statusAnswer: Data(#"{"error":{"code":401}}"#.utf8)), .unifiOS)
+    }
+
+    func testUnifiLogin() {
+        func read(_ server: UnifiServer, _ code: Int, _ cookie: String? = nil, _ body: String = "") -> UnifiLogin {
+            UnifiLogin(server: server, statusCode: code, setCookie: cookie, body: body)
+        }
+        let old = "TOKEN=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; secure; httponly"
+        XCTAssertEqual(read(.unifiOS, 200, old + ", TOKEN=a.b-c_d; path=/; samesite=none; secure; httponly; partitioned"),
+                       .accepted(cookie: "TOKEN=a.b-c_d"))
+        XCTAssertEqual(read(.classic, 200, "csrf_token=x; Path=/; Secure, unifises=abc; Path=/; Secure; HttpOnly"),
+                       .accepted(cookie: "unifises=abc"))
+        XCTAssertEqual(read(.unifiOS, 200, old), .unexpected(statusCode: 200))
+        XCTAssertEqual(read(.unifiOS, 401), .refused)
+        XCTAssertEqual(read(.unifiOS, 403), .refused)
+        XCTAssertEqual(read(.classic, 400, nil, #"{"meta":{"rc":"error","msg":"api.err.Invalid"}}"#), .refused)
+        XCTAssertEqual(read(.classic, 400, nil, #"{"meta":{"msg":"api.err.Ubic2faTokenRequired"}}"#), .secondStepNeeded)
+        XCTAssertEqual(read(.unifiOS, 499), .secondStepNeeded)
+        XCTAssertEqual(read(.unifiOS, 429), .tooMany)
+        XCTAssertEqual(read(.unifiOS, 400), .unexpected(statusCode: 400))
+        XCTAssertEqual(read(.unifiOS, 502), .unexpected(statusCode: 502))
+    }
+
     func testUsualPortIsLeftOut() {
         XCTAssertEqual(ServiceScheme.https.address(host: "a.example", port: 443), "https://a.example")
         XCTAssertEqual(ServiceScheme.http.address(host: "a.example", port: 80), "http://a.example")

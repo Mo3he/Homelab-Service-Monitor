@@ -84,8 +84,8 @@ enum IntegrationProvider {
 
 // Shared JSON fetch helper
 extension ServiceIntegration {
-    func fetchJSON(url: URL, headers: [String: String] = [:]) async throws -> Any {
-        let data = try await fetchData(url: url, headers: headers)
+    func fetchJSON(url: URL, headers: [String: String] = [:], storesCookies: Bool = true) async throws -> Any {
+        let data = try await fetchData(url: url, headers: headers, storesCookies: storesCookies)
         do {
             return try JSONSerialization.jsonObject(with: data)
         } catch {
@@ -93,8 +93,10 @@ extension ServiceIntegration {
         }
     }
 
-    func fetchData(url: URL, headers: [String: String] = [:]) async throws -> Data {
+    /// `storesCookies`: false when `headers` has the session cookie. A stored cookie would replace it.
+    func fetchData(url: URL, headers: [String: String] = [:], storesCookies: Bool = true) async throws -> Data {
         var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = storesCookies
         request.timeoutInterval = 8
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
         let (data, response) = try await IntegrationHTTP.session.data(for: request)
