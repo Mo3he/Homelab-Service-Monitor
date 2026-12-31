@@ -82,7 +82,7 @@ struct TrueNASIntegration: ServiceIntegration {
         let fields = ["select": ["name", "healthy", "size", "allocated"]]
         answers.pools = try await allowed { try await socket.call("pool.query", [[Any](), fields]) } as? [[String: Any]]
         answers.alerts = try await allowed { try await socket.call("alert.list") } as? [[String: Any]]
-        answers.update = await update(id: id, base: base) {
+        answers.update = await update(id: id, base: base, installed: answers.system?["version"] as? String) {
             do {
                 return try await socket.call("update.status") as? [String: Any]
             } catch JSONRPCSocket.Refused.method(JSONRPCReply.unknownMethod) {
@@ -110,7 +110,7 @@ struct TrueNASIntegration: ServiceIntegration {
         async let alerts = ask("alert/list") as? [[String: Any]]
         var answers = Answers(system: await system, pools: await pools, alerts: await alerts)
         if answers.system != nil {
-            answers.update = await update(id: id, base: base) {
+            answers.update = await update(id: id, base: base, installed: answers.system?["version"] as? String) {
                 guard let url = URL(string: "\(base)/api/v2.0/update/check_available") else { return nil }
                 var request = URLRequest(url: url)
                 request.httpMethod = "POST"
@@ -130,18 +130,20 @@ struct TrueNASIntegration: ServiceIntegration {
 
     private struct KnownUpdate {
         let base: String
+        let installed: String?
         let checked: Date
         let version: String?
     }
     private static let lock = NSLock()
     private static var updates: [UUID: KnownUpdate] = [:]
 
-    /// Asked once an hour, because TrueNAS asks its update server for it.
-    private func update(id: UUID, base: String, ask: () async throws -> [String: Any]?) async -> String? {
-        if let known = Self.lock.withLock({ Self.updates[id] }), known.base == base,
+    /// Asked once an hour, because TrueNAS asks its update server for it, and at once when another
+    /// version is installed.
+    private func update(id: UUID, base: String, installed: String?, ask: () async throws -> [String: Any]?) async -> String? {
+        if let known = Self.lock.withLock({ Self.updates[id] }), known.base == base, known.installed == installed,
            Date().timeIntervalSince(known.checked) < 3600 { return known.version }
         let version = (try? await ask()).flatMap { $0 }.flatMap(trueNASUpdate)
-        Self.lock.withLock { Self.updates[id] = KnownUpdate(base: base, checked: Date(), version: version) }
+        Self.lock.withLock { Self.updates[id] = KnownUpdate(base: base, installed: installed, checked: Date(), version: version) }
         return version
     }
 }
