@@ -101,6 +101,70 @@ final class ServiceAddressTests: XCTestCase {
         XCTAssertEqual(read(.unifiOS, 502), .unexpected(statusCode: 502))
     }
 
+    func testUnifiDevices() {
+        // As sent by UniFi OS Server with two access points, and no switch or gateway.
+        let small = UnifiDevices(health: [
+            ["subsystem": "wlan", "status": "ok", "num_adopted": 2, "num_ap": 2, "num_disconnected": 0, "num_user": 53],
+            ["subsystem": "wan", "status": "unknown", "num_adopted": 0, "num_disconnected": 0],
+            ["subsystem": "www", "status": "unknown"],
+            ["subsystem": "lan", "status": "unknown", "num_adopted": 0, "num_disconnected": 0]
+        ])
+        XCTAssertEqual(small.accessPoints, .init(online: 2, total: 2))
+        XCTAssertNil(small.switches)
+        XCTAssertEqual(small.offline, 0)
+
+        let broken = UnifiDevices(health: [
+            ["subsystem": "wlan", "num_adopted": 3, "num_disconnected": 1],
+            ["subsystem": "lan", "num_adopted": 2, "num_disconnected": 2],
+            ["subsystem": "wan", "num_adopted": 1, "num_disconnected": 1]
+        ])
+        XCTAssertEqual(broken.accessPoints, .init(online: 2, total: 3))
+        XCTAssertEqual(broken.switches, .init(online: 0, total: 2))
+        XCTAssertEqual(broken.offline, 4)
+        XCTAssertEqual(broken.offlineText, "4")
+
+        let uncounted = UnifiDevices(health: [["subsystem": "wlan", "status": "ok", "num_user": 7]])
+        XCTAssertNil(uncounted.accessPoints)
+        XCTAssertNil(uncounted.offline)
+    }
+
+    func testUnifiDeviceList() {
+        let now = 1_798_721_481
+        func device(_ name: String, _ changes: [String: Any] = [:]) -> UnifiDevice? {
+            UnifiDevice(["name": name, "model": "UAPA693", "type": "uap", "adopted": true, "state": 1, "upgradable": false,
+                         "satisfaction": 98, "num_sta": 37, "last_seen": now, "adopted_at": now - 9_000_000,
+                         "connected_at": now - 800_000, "uptime": 800_060].merging(changes) { $1 })
+        }
+        // As sent by UniFi OS Server: running for 20 days, connected again 6 hours ago.
+        let lost = device("Hall", ["connected_at": now - 23_192, "uptime": 1_766_875])
+        XCTAssertEqual(lost?.interruption, .lostContact)
+        let restarted = device("Garage", ["connected_at": now - 3_600, "uptime": 3_690, "satisfaction": 61])
+        XCTAssertEqual(restarted?.interruption, .restarted)
+        XCTAssertNil(device("Quiet")?.interruption)
+        XCTAssertNil(device("New", ["connected_at": now - 60, "adopted_at": now - 90, "uptime": 200])?.interruption)
+        let offline = device("Attic", ["state": 0, "connected_at": now - 3_600])
+        XCTAssertNil(offline?.interruption)
+        XCTAssertNil(offline?.experience)
+        XCTAssertEqual(device("Updating", ["state": 4])?.isOffline, false)
+        XCTAssertNil(device("Empty", ["num_sta": 0])?.experience)
+        XCTAssertNil(device("Unrated", ["satisfaction": -1])?.experience)
+        XCTAssertEqual(device("")?.name, "UAPA693")
+        XCTAssertNil(device("Not set up", ["adopted": false]))
+
+        let some = UnifiDevices(list: [lost, restarted, offline, device("Rack", ["type": "usw", "upgradable": true])].compactMap { $0 })
+        XCTAssertEqual(some.accessPoints, .init(online: 2, total: 3))
+        XCTAssertEqual(some.switches, .init(online: 1, total: 1))
+        XCTAssertEqual(some.offlineText, "1: Attic")
+        XCTAssertEqual(some.interruptionText, "2: Hall, Garage")
+        XCTAssertEqual(some.worst?.name, "Garage")
+        XCTAssertEqual(some.worst?.experience, 61)
+        XCTAssertEqual(some.list.filter(\.hasUpdate).map(\.name), ["Rack"])
+
+        XCTAssertEqual(UnifiDevices(list: [restarted].compactMap { $0 }).interruptionText, "1: Garage restarted")
+        XCTAssertEqual(UnifiDevices(list: []).offlineText, "0")
+        XCTAssertEqual(UnifiDevices.text(["A", "B", "C", "D"]), "4: A, B +2")
+    }
+
     func testUsualPortIsLeftOut() {
         XCTAssertEqual(ServiceScheme.https.address(host: "a.example", port: 443), "https://a.example")
         XCTAssertEqual(ServiceScheme.http.address(host: "a.example", port: 80), "http://a.example")

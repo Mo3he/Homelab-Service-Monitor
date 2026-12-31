@@ -184,7 +184,9 @@ enum UnifiServer: Equatable {
     }
 
     var loginPath: String { self == .classic ? "/api/login" : "/api/auth/login" }
-    var healthPath: String { (self == .classic ? "" : "/proxy/network") + "/api/s/default/stat/health" }
+    var healthPath: String { path("stat/health") }
+
+    func path(_ name: String) -> String { (self == .classic ? "" : "/proxy/network") + "/api/s/default/" + name }
 }
 
 /// Reads the answer of a UniFi login request.
@@ -215,6 +217,109 @@ enum UnifiLogin: Equatable {
         default:
             self = .unexpected(statusCode: statusCode)
         }
+    }
+}
+
+/// One device from UniFi's device list.
+struct UnifiDevice: Equatable {
+    enum Interruption: Equatable { case restarted, lostContact }
+
+    let name: String
+    /// "uap" is an access point, "usw" a switch.
+    let type: String
+    let isOffline: Bool
+    let hasUpdate: Bool
+    /// UniFi's own rating of the WiFi connections, in percent. nil without WiFi clients.
+    let experience: Int?
+    /// In the last 24 hours. nil while the device is offline.
+    let interruption: Interruption?
+
+    /// nil for a device that is not set up in this UniFi.
+    init?(_ json: [String: Any]) {
+        guard json["adopted"] as? Bool == true, let type = json["type"] as? String else { return nil }
+        func number(_ key: String) -> Int? { (json[key] as? NSNumber)?.intValue }
+        self.type = type
+        name = [json["name"], json["model"]].lazy.compactMap { $0 as? String }.first { !$0.isEmpty } ?? "Device"
+        // Others are for a moment, such as 4 while it updates.
+        isOffline = number("state") == 0
+        hasUpdate = json["upgradable"] as? Bool ?? false
+        let rating = number("satisfaction") ?? -1
+        experience = type == "uap" && !isOffline && rating >= 0 && number("num_sta") ?? 0 > 0 ? rating : nil
+
+        // `last_seen` is the server's clock, which can differ from the phone's.
+        guard !isOffline, let now = number("last_seen"), let connected = number("connected_at"),
+              let uptime = number("uptime"), now - connected < 24 * 3600,
+              connected - (number("adopted_at") ?? 0) > 600 else {
+            interruption = nil
+            return
+        }
+        // After a start the device connects within minutes.
+        interruption = uptime - (now - connected) < 300 ? .restarted : .lostContact
+    }
+}
+
+/// What to show about the devices of a UniFi network.
+struct UnifiDevices: Equatable {
+    struct Count: Equatable {
+        let online: Int
+        let total: Int
+    }
+
+    /// nil without a device of that kind.
+    let accessPoints: Count?
+    let switches: Count?
+    /// nil when the answer does not count devices.
+    let offline: Int?
+    /// Empty when only the counts are known.
+    let list: [UnifiDevice]
+
+    init(list: [UnifiDevice]) {
+        func count(_ type: String) -> Count? {
+            let devices = list.filter { $0.type == type }
+            return devices.isEmpty ? nil : Count(online: devices.filter { !$0.isOffline }.count, total: devices.count)
+        }
+        accessPoints = count("uap")
+        switches = count("usw")
+        offline = list.filter(\.isOffline).count
+        self.list = list
+    }
+
+    /// From the health answer, for when the device list cannot be read. It has one part for each
+    /// kind: "wlan" for access points, "lan" for switches, "wan" for the gateway.
+    init(health: [[String: Any]]) {
+        func part(_ name: String) -> [String: Any]? { health.first { $0["subsystem"] as? String == name } }
+        func count(_ name: String) -> Count? {
+            guard let part = part(name), let total = part["num_adopted"] as? Int, total > 0 else { return nil }
+            return Count(online: max(0, total - (part["num_disconnected"] as? Int ?? 0)), total: total)
+        }
+        accessPoints = count("wlan")
+        switches = count("lan")
+        let gone = ["wlan", "lan", "wan"].compactMap { part($0)?["num_disconnected"] as? Int }
+        offline = gone.isEmpty ? nil : gone.reduce(0, +)
+        list = []
+    }
+
+    var offlineText: String? {
+        let names = list.filter(\.isOffline).map(\.name)
+        return names.isEmpty ? offline.map(String.init) : Self.text(names)
+    }
+
+    var interruptionText: String {
+        let affected = list.filter { $0.interruption != nil }
+        guard affected.count == 1, let device = affected.first else { return Self.text(affected.map(\.name)) }
+        return Self.text([device.name + (device.interruption == .restarted ? " restarted" : " lost contact")])
+    }
+
+    /// The access point with the lowest rating.
+    var worst: (name: String, experience: Int)? {
+        list.compactMap { device in device.experience.map { (device.name, $0) } }.min { $0.1 < $1.1 }
+    }
+
+    /// The number comes first: alert rules read it.
+    static func text(_ names: [String]) -> String {
+        guard !names.isEmpty else { return "0" }
+        let more = names.count > 2 ? " +\(names.count - 2)" : ""
+        return "\(names.count): " + names.prefix(2).joined(separator: ", ") + more
     }
 }
 

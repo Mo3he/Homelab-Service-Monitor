@@ -6,22 +6,42 @@ struct UnifiIntegration: ServiceIntegration {
               let password = service.password, !password.isEmpty else {
             return [ServiceMetric(label: "Credentials required", value: "Swipe → Edit", icon: "key.fill", color: .orange)]
         }
-        let healthJSON = try await health(of: service, username: username, password: password)
+        let (healthJSON, session) = try await health(of: service, username: username, password: password)
         guard let data = (healthJSON as? [String: Any])?["data"] as? [[String: Any]] else {
             throw IntegrationError.unexpectedFormat
         }
 
         var metrics: [ServiceMetric] = []
 
+        let list = await devices(session)
+        let devices = list.map(UnifiDevices.init(list:)) ?? UnifiDevices(health: data)
+        if let offline = devices.offline, let text = devices.offlineText {
+            metrics.append(ServiceMetric(label: "Devices offline", value: text,
+                                         icon: offline == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                         color: offline == 0 ? .green : .orange, isAlert: offline > 0))
+        }
+        for (label, icon, count) in [("Access points", "wifi.router.fill", devices.accessPoints),
+                                     ("Switches", "switch.2", devices.switches)] {
+            guard let count else { continue }
+            metrics.append(ServiceMetric(label: label, value: "\(count.online)/\(count.total)", icon: icon,
+                                         color: count.online == count.total ? .green : .orange))
+        }
+        if let worst = devices.worst {
+            let isPoor = worst.experience < 75
+            metrics.append(ServiceMetric(label: "WiFi experience", value: "\(worst.experience)%" + (isPoor ? " \(worst.name)" : ""),
+                                         icon: "gauge.medium", color: isPoor ? .orange : .green, isAlert: isPoor))
+        }
+
         for subsystem in data {
             guard let sub = subsystem["subsystem"] as? String,
                   let status = subsystem["status"] as? String else { continue }
             switch sub {
+            // The number of clients is missing without a UniFi device of that kind.
             case "wlan":
-                let clients = subsystem["num_user"] as? Int ?? 0
+                guard let clients = subsystem["num_user"] as? Int else { continue }
                 metrics.append(ServiceMetric(label: "WiFi clients", value: "\(clients)", icon: "wifi", color: status == "ok" ? .green : .orange))
             case "lan":
-                let clients = subsystem["num_user"] as? Int ?? 0
+                guard let clients = subsystem["num_user"] as? Int else { continue }
                 metrics.append(ServiceMetric(label: "LAN clients", value: "\(clients)", icon: "network", color: status == "ok" ? .green : .orange))
             case "wan", "www":
                 // Both are empty without a UniFi gateway.
@@ -36,7 +56,50 @@ struct UnifiIntegration: ServiceIntegration {
             }
         }
 
+        if list != nil {
+            var updates = devices.list.filter(\.hasUpdate).map(\.name)
+            if await hasServerUpdate(session, id: service.id) { updates.insert("UniFi Network", at: 0) }
+            metrics.append(ServiceMetric(label: "Updates", value: UnifiDevices.text(updates), icon: "arrow.down.circle.fill",
+                                         color: updates.isEmpty ? .secondary : .orange, isAlert: !updates.isEmpty))
+            let interruptions = devices.interruptionText
+            metrics.append(ServiceMetric(label: "Interruptions (24 h)", value: interruptions, icon: "bolt.horizontal.fill",
+                                         color: interruptions == "0" ? .secondary : .orange, isAlert: interruptions != "0"))
+        }
+
         return metrics
+    }
+
+    // MARK: - Devices
+
+    /// nil when the list cannot be read. The rest is shown all the same, and it is no refused login.
+    private func devices(_ session: Session) async -> [UnifiDevice]? {
+        await rows("stat/device", session)?.compactMap(UnifiDevice.init)
+    }
+
+    private struct ServerUpdate {
+        let base: String
+        let checked: Date
+        let isAvailable: Bool
+    }
+    private static var serverUpdates: [UUID: ServerUpdate] = [:]
+
+    /// Whether UniFi itself has an update. Asked once an hour.
+    private func hasServerUpdate(_ session: Session, id: UUID) async -> Bool {
+        if let known = Self.lock.withLock({ Self.serverUpdates[id] }), known.base == session.base,
+           Date().timeIntervalSince(known.checked) < 3600 { return known.isAvailable }
+        let isAvailable = await rows("stat/sysinfo", session)?.first?["update_available"] as? Bool ?? false
+        Self.lock.withLock {
+            Self.serverUpdates[id] = ServerUpdate(base: session.base, checked: Date(), isAvailable: isAvailable)
+        }
+        return isAvailable
+    }
+
+    private func rows(_ name: String, _ session: Session) async -> [[String: Any]]? {
+        guard let url = URL(string: session.base + session.server.path(name)) else { return nil }
+        let answer = await RefusalLog.$current.withValue(nil) {
+            try? await fetchJSON(url: url, headers: ["Cookie": session.cookie], storesCookies: false)
+        }
+        return (answer as? [String: Any])?["data"] as? [[String: Any]]
     }
 
     // MARK: - Session
@@ -52,7 +115,7 @@ struct UnifiIntegration: ServiceIntegration {
     private static let lock = NSLock()
     private static var sessions: [UUID: Session] = [:]
 
-    private func health(of service: Service, username: String, password: String) async throws -> Any {
+    private func health(of service: Service, username: String, password: String) async throws -> (Any, Session) {
         let base = baseURL(service)
         let login = LoginPause<IntegrationError>.Login(service)
         // "Test Connection" keeps nothing.
@@ -62,7 +125,7 @@ struct UnifiIntegration: ServiceIntegration {
            known.base == base, known.login == login {
             do {
                 // A session that has ended is no refused login.
-                return try await RefusalLog.$current.withValue(nil) { try await health(known) }
+                return (try await RefusalLog.$current.withValue(nil) { try await health(known) }, known)
             } catch IntegrationError.authFailed {
                 Self.lock.withLock { Self.sessions[service.id] = nil }
             }
@@ -72,7 +135,7 @@ struct UnifiIntegration: ServiceIntegration {
         let session = Session(base: base, login: login, server: server, cookie: cookie)
         let answer = try await health(session)
         if !isTest { Self.lock.withLock { Self.sessions[service.id] = session } }
-        return answer
+        return (answer, session)
     }
 
     private func health(_ session: Session) async throws -> Any {
