@@ -259,6 +259,8 @@ enum MetricDescriptions {
         case "middlewares":       return "Middleware plugins configured in Traefik for request/response transformation."
         case "pools healthy":     return "Number of TrueNAS storage pools in a healthy state."
         case "critical alerts":   return "Active critical-level alerts on the TrueNAS system requiring immediate attention."
+        case "fullest pool":      return "The TrueNAS pool with the least space left, in percent used."
+        case "other alerts":      return "Warnings and errors of TrueNAS that nobody has dismissed."
         case "update available":  return "A software update is available for this system."
         case "nodes":             return "Number of Proxmox hypervisor nodes in the cluster."
         case "vms running":       return "Number of QEMU virtual machines and LXC containers currently running."

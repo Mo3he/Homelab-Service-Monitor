@@ -307,3 +307,179 @@ func countedRuns(_ runs: [[String: Any]]) -> [[String: Any]] {
         return seen.insert(name).inserted
     }
 }
+
+/// Reads the answers of Pi-hole 6 about a login.
+enum PiholeLogin: Equatable {
+    /// `sid` is nil when this Pi-hole has no password.
+    case accepted(sid: String?)
+    case refused
+    /// Two-factor login is on. An app password works without the code.
+    case secondStepNeeded
+    /// Too many logins, or too many sessions that are still open.
+    case tooMany
+    /// No answer of version 6. Version 5 does not know `/api/auth`.
+    case otherVersion
+
+    init(statusCode: Int, body: Data) {
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let session = json?["session"] as? [String: Any]
+        let error = (json?["error"] as? [String: Any])?["key"] as? String
+        if statusCode == 200, session?["valid"] as? Bool == true {
+            self = .accepted(sid: (session?["sid"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+        } else if session != nil {
+            self = .refused
+        } else if error != nil {
+            switch statusCode {
+            case 429: self = .tooMany
+            // The code is missing: the password was right.
+            case 400: self = .secondStepNeeded
+            default:  self = .refused
+            }
+        } else {
+            self = .otherVersion
+        }
+    }
+}
+
+/// What to show about a Pi-hole, from version 5 or 6.
+struct PiholeSummary: Equatable {
+    enum Blocking: Equatable {
+        case on, off
+        /// Turned off for a while; it goes on by itself.
+        case paused(minutes: Int)
+    }
+
+    var blocked: Int?
+    var percent: Double?
+    var queries: Int?
+    var clients: Int?
+    var domains: Int?
+    var gravityUpdated: Date?
+    var blocking: Blocking?
+
+    /// `api.php?summaryRaw`. nil when it is not that answer: without the token it is an empty list.
+    init?(version5 json: Any) {
+        guard let json = json as? [String: Any], json["dns_queries_today"] != nil || json["status"] != nil else { return nil }
+        blocked = Self.number(json["ads_blocked_today"])?.intValue
+        percent = Self.number(json["ads_percentage_today"])?.doubleValue
+        queries = Self.number(json["dns_queries_today"])?.intValue
+        clients = Self.number(json["unique_clients"])?.intValue
+        domains = Self.number(json["domains_being_blocked"])?.intValue
+        gravityUpdated = Self.date((json["gravity_last_updated"] as? [String: Any])?["absolute"])
+        blocking = (json["status"] as? String).map { $0 == "enabled" ? .on : .off }
+    }
+
+    /// `stats/summary` and `dns/blocking`.
+    init?(version6 json: Any, blocking status: [String: Any]?) {
+        guard let json = json as? [String: Any], let queries = json["queries"] as? [String: Any] else { return nil }
+        let gravity = json["gravity"] as? [String: Any]
+        blocked = Self.number(queries["blocked"])?.intValue
+        percent = Self.number(queries["percent_blocked"])?.doubleValue
+        self.queries = Self.number(queries["total"])?.intValue
+        clients = Self.number((json["clients"] as? [String: Any])?["active"])?.intValue
+        domains = Self.number(gravity?["domains_being_blocked"])?.intValue
+        gravityUpdated = Self.date(gravity?["last_update"])
+        switch status?["blocking"] as? String {
+        case "enabled":
+            blocking = .on
+        case "disabled", "failed":
+            let seconds = Self.number(status?["timer"])?.doubleValue ?? 0
+            blocking = seconds > 0 ? .paused(minutes: Int((seconds / 60).rounded(.up))) : .off
+        default:
+            blocking = nil
+        }
+    }
+
+    private static func number(_ value: Any?) -> NSNumber? { value as? NSNumber }
+
+    /// 0 means unknown.
+    private static func date(_ value: Any?) -> Date? {
+        guard let seconds = number(value)?.doubleValue, seconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: seconds)
+    }
+}
+
+/// One message of a JSON-RPC 2.0 connection, as TrueNAS uses.
+enum JSONRPCReply {
+    case result(Any)
+    case failed(code: Int)
+    /// Not the answer to this call, such as a notification.
+    case other
+
+    static let unknownMethod = -32601
+
+    init(_ body: Data, id: Int) {
+        guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], json["id"] as? Int == id else {
+            self = .other
+            return
+        }
+        if let error = json["error"] as? [String: Any] {
+            self = .failed(code: error["code"] as? Int ?? 0)
+        } else {
+            self = .result(json["result"] ?? NSNull())
+        }
+    }
+}
+
+/// How to talk to a TrueNAS server.
+enum TrueNASAPI: Equatable {
+    /// Up to 25.10. Gives a warning there from 25.04 on.
+    case rest
+    /// From 25.04 on, and the only one from 26 on.
+    case webSocket
+    /// Only the WebSocket is left, and TrueNAS revokes a key for good when it arrives there over HTTP.
+    case needsHTTPS
+
+    /// `versions` is the answer of `/api/versions`, such as ["v25.04.0", "v25.10.0"]. Older ones do not know it.
+    init(versions: Any?, isHTTPS: Bool) {
+        guard let versions = versions as? [String], !versions.isEmpty else { self = .rest; return }
+        if isHTTPS { self = .webSocket; return }
+        let newest = versions.compactMap { Int($0.drop { !$0.isNumber }.prefix { $0.isNumber }) }.max() ?? 0
+        self = newest >= 26 ? .needsHTTPS : .rest
+    }
+}
+
+/// What to show about the pools of TrueNAS.
+struct TrueNASPools: Equatable {
+    let total: Int
+    let healthy: Int
+    /// The fullest one. nil when no pool tells its size.
+    let fullest: (percent: Int, name: String)?
+
+    init(_ pools: [[String: Any]]) {
+        total = pools.count
+        healthy = pools.filter { $0["healthy"] as? Bool == true }.count
+        fullest = pools.compactMap { pool -> (percent: Int, name: String)? in
+            guard let size = (pool["size"] as? NSNumber)?.doubleValue, size > 0,
+                  let used = (pool["allocated"] as? NSNumber)?.doubleValue else { return nil }
+            return (Int(used / size * 100), pool["name"] as? String ?? "")
+        }.max { $0.percent < $1.percent }
+    }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.total == b.total && a.healthy == b.healthy && a.fullest?.percent == b.fullest?.percent && a.fullest?.name == b.fullest?.name
+    }
+}
+
+/// The alerts of TrueNAS that nobody has dismissed.
+struct TrueNASAlerts: Equatable {
+    let critical: Int
+    let errors: Int
+    let warnings: Int
+
+    init(_ alerts: [[String: Any]]) {
+        let levels = alerts.filter { $0["dismissed"] as? Bool != true }.map { $0["level"] as? String ?? "" }
+        critical = levels.filter { ["CRITICAL", "ALERT", "EMERGENCY"].contains($0) }.count
+        errors = levels.filter { $0 == "ERROR" }.count
+        warnings = levels.filter { $0 == "WARNING" }.count
+    }
+}
+
+/// The version of an update for TrueNAS, or nil when there is none.
+/// `status` is the answer of `update.status` (25.10 and newer) or `update.check_available` (before).
+func trueNASUpdate(_ status: [String: Any]) -> String? {
+    if let new = (status["status"] as? [String: Any])?["new_version"] as? [String: Any] {
+        return new["version"] as? String ?? "Available"
+    }
+    return status["status"] as? String == "AVAILABLE" ? status["version"] as? String ?? "Available" : nil
+}

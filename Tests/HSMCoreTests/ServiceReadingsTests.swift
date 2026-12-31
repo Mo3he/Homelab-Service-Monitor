@@ -162,4 +162,91 @@ final class ServiceReadingsTests: XCTestCase {
         XCTAssertEqual(runs.map { $0["name"] as? String }, ["Test", "Deploy"])
         XCTAssertEqual(runs.first?["conclusion"] as? String, "success")
     }
+
+    func testPiholeLogin() {
+        func read(_ code: Int, _ body: String) -> PiholeLogin { PiholeLogin(statusCode: code, body: Data(body.utf8)) }
+        // As in the documentation of Pi-hole 6.
+        XCTAssertEqual(read(200, #"{"session":{"valid":true,"totp":false,"sid":"vFA+EP4MQ5JJvJg+3Q2Jnw=","csrf":"x","validity":300,"message":null},"took":0.1}"#),
+                       .accepted(sid: "vFA+EP4MQ5JJvJg+3Q2Jnw="))
+        XCTAssertEqual(read(200, #"{"session":{"valid":true,"totp":false,"sid":null,"validity":-1,"message":null}}"#), .accepted(sid: nil))
+        XCTAssertEqual(read(401, #"{"session":{"valid":false,"totp":false,"sid":null,"validity":-1,"message":null}}"#), .refused)
+        XCTAssertEqual(read(400, #"{"error":{"key":"bad_request","message":"No 2FA token found in JSON payload","hint":null}}"#), .secondStepNeeded)
+        XCTAssertEqual(read(429, #"{"error":{"key":"api_seats_exceeded","message":"API seats exceeded","hint":null}}"#), .tooMany)
+        XCTAssertEqual(read(404, "<html>"), .otherVersion)
+        XCTAssertEqual(read(200, "<html>"), .otherVersion)
+    }
+
+    func testPiholeSummaries() {
+        let new = PiholeSummary(version6: ["queries": ["total": 7497, "blocked": 3465, "percent_blocked": 34.5],
+                                           "clients": ["active": 10, "total": 22],
+                                           "gravity": ["domains_being_blocked": 104756, "last_update": 1725194639]],
+                                blocking: ["blocking": "enabled", "timer": NSNull()])
+        XCTAssertEqual(new?.blocked, 3465)
+        XCTAssertEqual(new?.percent, 34.5)
+        XCTAssertEqual(new?.queries, 7497)
+        XCTAssertEqual(new?.clients, 10)
+        XCTAssertEqual(new?.domains, 104756)
+        XCTAssertEqual(new?.gravityUpdated, Date(timeIntervalSince1970: 1725194639))
+        XCTAssertEqual(new?.blocking, .on)
+        func blocking(_ status: [String: Any]?) -> PiholeSummary.Blocking? {
+            PiholeSummary(version6: ["queries": [String: Any](), "gravity": ["last_update": 0]], blocking: status)?.blocking
+        }
+        XCTAssertEqual(blocking(["blocking": "disabled", "timer": NSNull()]), .off)
+        XCTAssertEqual(blocking(["blocking": "disabled", "timer": 61.5]), .paused(minutes: 2))
+        XCTAssertNil(blocking(nil))
+        XCTAssertNil(PiholeSummary(version6: ["error": [String: Any]()], blocking: nil))
+
+        let old = PiholeSummary(version5: ["dns_queries_today": 100, "ads_blocked_today": 5, "ads_percentage_today": 5, "status": "disabled",
+                                           "unique_clients": 3, "gravity_last_updated": ["absolute": 1725194639]])
+        XCTAssertEqual(old?.percent, 5)
+        XCTAssertEqual(old?.blocking, .off)
+        XCTAssertEqual(old?.gravityUpdated, new?.gravityUpdated)
+        XCTAssertNil(PiholeSummary(version5: [Any]()), "no token")
+    }
+
+    func testTrueNAS() {
+        let pools = TrueNASPools([["name": "tank", "healthy": true, "size": 1000, "allocated": 910],
+                                  ["name": "fast", "healthy": false, "size": 1000, "allocated": 100],
+                                  ["name": "gone", "healthy": false, "size": NSNull(), "allocated": NSNull()]])
+        XCTAssertEqual(pools.healthy, 1)
+        XCTAssertEqual(pools.total, 3)
+        XCTAssertEqual(pools.fullest?.percent, 91)
+        XCTAssertEqual(pools.fullest?.name, "tank")
+
+        let alerts = TrueNASAlerts([["level": "CRITICAL", "dismissed": true], ["level": "ALERT", "dismissed": false], ["level": "ERROR"],
+                                    ["level": "WARNING", "dismissed": false], ["level": "INFO", "dismissed": false]])
+        XCTAssertEqual(alerts.critical, 1)
+        XCTAssertEqual(alerts.errors, 1)
+        XCTAssertEqual(alerts.warnings, 1)
+
+        XCTAssertEqual(trueNASUpdate(["code": "NORMAL", "status": ["new_version": ["version": "26.0.1"]]]), "26.0.1")
+        XCTAssertNil(trueNASUpdate(["code": "NORMAL", "status": ["new_version": NSNull()]]))
+        XCTAssertNil(trueNASUpdate(["code": "ERROR", "status": NSNull()]))
+        XCTAssertEqual(trueNASUpdate(["status": "AVAILABLE", "version": "25.04.2"]), "25.04.2")
+        XCTAssertNil(trueNASUpdate(["status": "UNAVAILABLE"]))
+        let v25 = ["v25.04.0", "v25.10.0"], v26 = ["v25.10.0", "v26.0.0"]
+        XCTAssertEqual(TrueNASAPI(versions: nil, isHTTPS: true), .rest)
+        XCTAssertEqual(TrueNASAPI(versions: v25, isHTTPS: true), .webSocket)
+        XCTAssertEqual(TrueNASAPI(versions: v25, isHTTPS: false), .rest)
+        XCTAssertEqual(TrueNASAPI(versions: v26, isHTTPS: true), .webSocket)
+        XCTAssertEqual(TrueNASAPI(versions: v26, isHTTPS: false), .needsHTTPS)
+        XCTAssertEqual(TrueNASAPI(versions: ["message": "x"], isHTTPS: false), .rest)
+        // A key must not go over HTTP by default.
+        XCTAssertEqual(ServiceType.truenas.defaultScheme, .https)
+        XCTAssertEqual(ServiceType.truenas.defaultPort, 443)
+    }
+
+    func testJSONRPCReplies() {
+        func kind(_ text: String) -> String {
+            switch JSONRPCReply(Data(text.utf8), id: 2) {
+            case .result(let result): "result \(result)"
+            case .failed(let code): "failed \(code)"
+            case .other: "other"
+            }
+        }
+        XCTAssertEqual(kind(#"{"jsonrpc":"2.0","id":2,"result":"x"}"#), "result x")
+        XCTAssertEqual(kind(#"{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found"}}"#), "failed -32601")
+        XCTAssertEqual(kind(#"{"jsonrpc":"2.0","id":1,"result":"x"}"#), "other")
+        XCTAssertEqual(kind(#"{"jsonrpc":"2.0","method":"collection_update","params":{}}"#), "other")
+    }
 }
