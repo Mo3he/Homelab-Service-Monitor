@@ -120,7 +120,7 @@ struct SummaryDetailView: View {
             Image(systemName: metric.icon)
                 .foregroundStyle(metric.color)
                 .frame(width: 22)
-            Text(metric.label)
+            Text(metric.title)
                 .font(.subheadline)
             Spacer()
             Text(metric.value)

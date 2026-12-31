@@ -12,7 +12,13 @@ All notable changes to Homelab Service Monitor are documented here.
 - TrueNAS: fullest pool and alerts below critical.
 - Proxmox: nodes offline, fullest storage and failed backups in the last 24 hours.
 - Problems that Sonarr and Radarr report, AdGuard Home protection, Portainer environments that are down, the fullest disk in Glances, and qBittorrent torrents with errors.
+- Names instead of only numbers: updates and low batteries in Home Assistant, stopped and unhealthy containers in Portainer, and the next certificate that expires in Nginx Proxy Manager.
+- UGREEN NAS: processor and memory in use, and how full each volume is.
+- Glances: hottest sensor, warnings, containers and uptime.
 ### Changed
+- The list shows problems first in the row of a service, and version and location last.
+- The response time turns orange from 500 ms instead of 100 ms, or from the limit you set for the service.
+- Glances: the hottest part of the processor instead of three cores. An alert on one core now watches that value.
 - Proxmox: stopped virtual machines are no longer shown as a problem, and templates are not counted.
 - Home Assistant: unavailable entities are only a number, without a warning color.
 - Sonarr and Radarr: free space is that of the folder with the least space, not of all disks added up. Radarr does not count films that are not out yet as missing.
@@ -27,6 +33,8 @@ All notable changes to Homelab Service Monitor are documented here.
 - qBittorrent: wrong numbers of downloading and seeding torrents.
 - Vaultwarden: the admin token had no effect.
 - TrueNAS: the uptime was missing.
+- Glances: network traffic was always 0.
+- Home Assistant: "Switchs" and "Binary_Sensors" are now "Switches" and "Binary sensors". Your alerts, order and hidden values stay.
 
 ## [1.2.0]
 ### Added

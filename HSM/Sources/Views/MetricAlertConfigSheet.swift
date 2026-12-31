@@ -48,7 +48,7 @@ struct MetricAlertConfigSheet: View {
                             .foregroundStyle(metric.color)
                             .frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(metric.label)
+                            Text(metric.title)
                                 .font(.headline)
                             Text("Current: \(metric.value)")
                                 .font(.subheadline)

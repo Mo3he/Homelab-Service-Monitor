@@ -565,7 +565,7 @@ struct ServiceWidgetEntryView: View {
                 }
             } else {
                 ForEach(Array(entry.metrics.prefix(4).enumerated()), id: \.offset) { _, m in
-                    metricCell(icon: m.icon, iconColor: m.color, label: m.label, value: m.value)
+                    metricCell(icon: m.icon, iconColor: m.color, label: metricTitle(m.label), value: m.value)
                 }
             }
             Spacer(minLength: 0)
@@ -589,13 +589,13 @@ struct ServiceWidgetEntryView: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(items.prefix(half).enumerated()), id: \.offset) { _, m in
-                            metricCell(icon: m.icon, iconColor: m.color, label: m.label, value: m.value)
+                            metricCell(icon: m.icon, iconColor: m.color, label: metricTitle(m.label), value: m.value)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(items.dropFirst(half).enumerated()), id: \.offset) { _, m in
-                            metricCell(icon: m.icon, iconColor: m.color, label: m.label, value: m.value)
+                            metricCell(icon: m.icon, iconColor: m.color, label: metricTitle(m.label), value: m.value)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -754,7 +754,7 @@ struct MonitorWidgetView: View {
                 let cols = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
                 LazyVGrid(columns: cols, alignment: .leading, spacing: 4) {
                     ForEach(Array(card.metrics.prefix(6).enumerated()), id: \.offset) { _, m in
-                        metricChipCard(icon: m.icon, iconColor: m.color, label: m.label, value: m.value, isAlert: m.isAlert)
+                        metricChipCard(icon: m.icon, iconColor: m.color, label: metricTitle(m.label), value: m.value, isAlert: m.isAlert)
                     }
                 }
             }

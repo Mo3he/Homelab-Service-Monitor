@@ -11,6 +11,12 @@ Most needed, because the connection is new:
 - TrueNAS 25.04 and newer: use HTTPS. TrueNAS 26 revokes a key that arrives over plain HTTP.
 - UniFi: use a local account without two-factor login. Dream Machine and other consoles: port 443. UniFi OS Server: port 11443. Classic controller: port 8443.
 
+New in this build:
+- UGREEN NAS: RAM and CPU should match its Task Manager. If RAM says "installed", please tell us the version of UGOS.
+- Glances: network traffic is no longer 0, and the hottest part of the processor replaces three single cores.
+- Home Assistant names updates and low batteries, Portainer stopped and unhealthy containers, Nginx Proxy Manager the next certificate that expires.
+- The list shows problems first in each row.
+
 Also changed: Nginx Proxy Manager, OpenWrt, qBittorrent, Vaultwarden, Home Assistant, Sonarr, Radarr, AdGuard Home, Portainer, Glances and GitHub.
 
 If something is wrong, please send the name and version of the service and what the app shows. Never send a password or key.

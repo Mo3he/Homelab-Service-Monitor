@@ -20,7 +20,7 @@ struct PortainerIntegration: ServiceIntegration {
                                      color: down.isEmpty ? .green : .orange, isAlert: !down.isEmpty))
 
         // Fetch containers for each endpoint
-        var running = 0, unhealthy = 0, stopped = 0
+        var running = 0, unhealthy: [String] = [], stopped: [String] = []
         var images: Int? = nil
         var volumes: Int? = nil
         for ep in endpoints where !isPortainerEnvironmentDown(ep) {
@@ -33,9 +33,9 @@ struct PortainerIntegration: ServiceIntegration {
                     let state = c["State"] as? String ?? ""
                     let status = c["Status"] as? String ?? ""
                     if state == "running" {
-                        if status.contains("unhealthy") { unhealthy += 1 } else { running += 1 }
+                        if status.contains("unhealthy") { unhealthy.append(containerName(c)) } else { running += 1 }
                     } else {
-                        stopped += 1
+                        stopped.append(containerName(c))
                     }
                 }
             }
@@ -43,10 +43,10 @@ struct PortainerIntegration: ServiceIntegration {
             if let vols = try? await volumesResult as? [String: Any],
                let list = vols["Volumes"] as? [[String: Any]] { volumes = (volumes ?? 0) + list.count }
         }
-        if running + unhealthy + stopped > 0 {
+        if running + unhealthy.count + stopped.count > 0 {
             metrics.append(ServiceMetric(label: "Running", value: "\(running)", icon: "play.circle.fill", color: .green))
-            metrics.append(ServiceMetric(label: "Unhealthy", value: "\(unhealthy)", icon: "exclamationmark.circle.fill", color: unhealthy > 0 ? .orange : .secondary, isAlert: unhealthy > 0))
-            metrics.append(ServiceMetric(label: "Stopped", value: "\(stopped)", icon: "stop.circle.fill", color: .secondary))
+            metrics.append(ServiceMetric(label: "Unhealthy", value: UnifiDevices.text(unhealthy.sorted()), icon: "exclamationmark.circle.fill", color: unhealthy.isEmpty ? .secondary : .orange, isAlert: !unhealthy.isEmpty))
+            metrics.append(ServiceMetric(label: "Stopped", value: UnifiDevices.text(stopped.sorted()), icon: "stop.circle.fill", color: .secondary))
         }
         if let images { metrics.append(ServiceMetric(label: "Images", value: "\(images)", icon: "photo.stack.fill", color: .secondary)) }
         if let volumes { metrics.append(ServiceMetric(label: "Volumes", value: "\(volumes)", icon: "externaldrive.fill", color: .secondary)) }

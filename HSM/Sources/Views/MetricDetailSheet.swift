@@ -85,7 +85,7 @@ struct MetricDetailSheet: View {
                                 .foregroundStyle(metric.color)
                         }
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(metric.label)
+                            Text(metric.title)
                                 .font(.headline)
                             Text(metric.value)
                                 .font(.title2.monospacedDigit().bold())
@@ -150,7 +150,7 @@ struct MetricDetailSheet: View {
                 }
 
                 // Description
-                if let desc = MetricDescriptions.description(for: metric.label) {
+                if let desc = MetricDescriptions.description(for: metric.title) {
                     Section("About this metric") {
                         Text(desc)
                             .font(.body)
@@ -159,7 +159,7 @@ struct MetricDetailSheet: View {
                 }
 
                 // Thresholds
-                if let thresholds = MetricDescriptions.thresholds(for: metric.label) {
+                if let thresholds = MetricDescriptions.thresholds(for: metric.title) {
                     Section("Thresholds") {
                         ForEach(thresholds, id: \.label) { t in
                             HStack(spacing: 10) {
@@ -224,6 +224,13 @@ enum MetricDescriptions {
         case "wan ip":            return "The public IP address assigned to the WAN interface."
         case "active interfaces": return "Number of network interfaces currently up and active on the device."
         case "dhcp clients":      return "Number of devices currently assigned IP addresses via DHCP."
+        case "cpu temp":          return "The hottest part of the processor."
+        case "hottest sensor":    return "The hottest of all other sensors, such as those of disks."
+        case "warnings":          return "What Glances warns about now, such as high processor or memory use."
+        case "containers":        return "Containers that Glances sees on this device."
+        case "low batteries":     return "Devices in Home Assistant with 20% battery or less."
+        case "next expiry":       return "Days until the next certificate ends. Nginx Proxy Manager renews its own 30 days before, so fewer days mean that a renewal failed."
+        case "unhealthy":         return "Containers that run, but whose health check fails."
         case "version":           return "The software version currently running on this service."
         case "active streams":    return "Number of media streams currently being played to clients."
         case "transcoding":       return "Number of streams being re-encoded on-the-fly. Transcoding is CPU-intensive; direct play is preferred."
@@ -243,7 +250,7 @@ enum MetricDescriptions {
         case "entities":          return "Total number of entities registered in Home Assistant. Entities represent devices, sensors, and services."
         case "lights":            return "Home Assistant light entities - shows how many are currently on vs total."
         case "switches":          return "Home Assistant switch entities - shows how many are currently on vs total."
-        case "binary_sensors":    return "Home Assistant binary sensors (on/off sensors like door contacts, motion detectors)."
+        case "binary sensors":    return "Home Assistant binary sensors (on/off sensors like door contacts, motion detectors)."
         case "unavailable":       return "Entities in an unavailable state, usually due to a disconnected device or integration error. A few are normal; set an alert on the number to notice more."
         case "updates available": return "Home Assistant integrations, add-ons, or core components with available updates."
         case "blocked today":     return "Number of DNS requests blocked today by Pi-hole. Blocked queries are typically ads and tracking domains."

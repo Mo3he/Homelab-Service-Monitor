@@ -59,7 +59,7 @@ struct ServiceRowView: View {
             if service.serviceType != .generic, effectiveStatus != .paused, reason == nil || !metrics.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(metrics) { metric in
+                        ForEach(ServiceMetric.forRow(metrics)) { metric in
                             MetricChip(metric: metric)
                         }
                     }
@@ -170,10 +170,10 @@ struct ServiceRowView: View {
     }
 
     private func latencyColor(_ ms: Double) -> Color {
-        switch ms {
-        case ..<100: return .green
-        case ..<300: return .orange
-        default:     return .red
+        switch CheckRule.speed(latencyMs: ms, slowAbove: service.latencyDegradedMs) {
+        case .normal:   return .green
+        case .slow:     return .orange
+        case .verySlow: return .red
         }
     }
 }

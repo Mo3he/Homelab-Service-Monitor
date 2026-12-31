@@ -58,7 +58,7 @@ enum NotificationService {
 
     static func postMetricAlert(for service: Service, metric: ServiceMetric) async {
         let content = UNMutableNotificationContent()
-        content.title = "\(service.name): \(metric.label)"
+        content.title = "\(service.name): \(metric.title)"
         content.body = metric.value.isEmpty ? "Value changed" : metric.value
         content.sound = .default
         content.interruptionLevel = .active

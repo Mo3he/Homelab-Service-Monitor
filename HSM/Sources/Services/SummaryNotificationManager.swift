@@ -133,7 +133,7 @@ final class SummaryNotificationManager {
                 // A plain web address has no values, only a status.
                 bodyLines.append("\(service.name): " + (live.restingStatus(for: service) == .online ? "online" : "no data"))
             } else {
-                let metricStr = metricsToShow.map { "\($0.label): \($0.value)" }.joined(separator: ", ")
+                let metricStr = metricsToShow.map { "\($0.title): \($0.value)" }.joined(separator: ", ")
                 if matchedServices.count > 1 {
                     bodyLines.append("\(service.name): \(metricStr)")
                 } else {

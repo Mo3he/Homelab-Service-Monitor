@@ -47,6 +47,7 @@ struct HomeAssistantIntegration: ServiceIntegration {
             for domain in ["light", "switch", "binary_sensor"] {
                 guard let entities = domains[domain] else { continue }
                 let on = entities.filter { ($0["state"] as? String) == "on" }.count
+                // Keep "Switchs" and "Binary_Sensors": settings are stored by label. `metricTitle` corrects what is shown.
                 let label = domain.capitalized + "s"
                 metrics.append(ServiceMetric(
                     label: label,
@@ -66,17 +67,24 @@ struct HomeAssistantIntegration: ServiceIntegration {
             ))
 
             // Available updates: filter update.* domain entities where state == "on"
-            let pendingUpdates = states.filter { entity in
-                let id = entity["entity_id"] as? String ?? ""
-                return id.hasPrefix("update.") && (entity["state"] as? String) == "on"
-            }
+            let pendingUpdates = HomeAssistantNames.updates(states)
             metrics.append(ServiceMetric(
                 label: "Updates available",
-                value: pendingUpdates.isEmpty ? "Up to date" : "\(pendingUpdates.count)",
+                value: pendingUpdates.isEmpty ? "Up to date" : UnifiDevices.text(pendingUpdates),
                 icon: "arrow.down.circle.fill",
                 color: pendingUpdates.isEmpty ? .secondary : .orange,
                 isAlert: !pendingUpdates.isEmpty
             ))
+
+            if let low = HomeAssistantNames.lowBatteries(states) {
+                metrics.append(ServiceMetric(
+                    label: "Low batteries",
+                    value: UnifiDevices.text(low),
+                    icon: low.isEmpty ? "battery.100percent" : "battery.25percent",
+                    color: low.isEmpty ? .green : .orange,
+                    isAlert: !low.isEmpty
+                ))
+            }
         }
 
         // Repairs: active issues via WebSocket API

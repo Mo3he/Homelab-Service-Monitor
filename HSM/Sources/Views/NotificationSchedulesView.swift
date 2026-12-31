@@ -231,7 +231,7 @@ struct MetricSummaryEditView: View {
                                 Image(systemName: metric.icon)
                                     .foregroundStyle(metric.color)
                                     .frame(width: 22)
-                                Text(metric.label)
+                                Text(metric.title)
                                 Spacer()
                                 if selectedMetricLabels.contains(metric.label) {
                                     Image(systemName: "checkmark")
