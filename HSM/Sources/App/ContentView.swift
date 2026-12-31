@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var isLocked: Bool = UserDefaults.standard.bool(forKey: "requireBiometrics")
     @State private var showOnboarding = false
     @State private var showICloudSyncAnnouncement = false
+    @State private var showWhatsNew = false
     @State private var pendingSummary: MetricSummarySchedule?
 
     private var preferredColorScheme: ColorScheme? {
@@ -63,22 +64,32 @@ struct ContentView: View {
                 // also marks this seen); this covers existing installs updating into the
                 // build that added it.
                 showICloudSyncAnnouncement = true
+            } else {
+                showNews()
             }
         }
+        .onChange(of: isLocked) { _, _ in showNews() }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView {
                 hasCompletedOnboarding = true
                 hasSeenICloudSyncAnnouncement = true
+                WhatsNew.markSeen()   // everything is new in a new installation
                 showOnboarding = false
             }
         }
         .sheet(isPresented: $showICloudSyncAnnouncement, onDismiss: {
             hasSeenICloudSyncAnnouncement = true
+            showNews()
         }) {
             ICloudSyncAnnouncementView {
                 showICloudSyncAnnouncement = false
             }
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showWhatsNew, onDismiss: { WhatsNew.markSeen() }) {
+            WhatsNewView(releases: WhatsNew.unseen(since: UserDefaults.standard.string(forKey: WhatsNew.seenKey))) {
+                showWhatsNew = false
+            }
         }
         .sheet(item: $pendingSummary) { schedule in
             SummaryDetailView(schedule: schedule)
@@ -88,6 +99,13 @@ struct ContentView: View {
                 pendingSummary = SummaryNotificationManager.shared.schedules.first { $0.id == id }
             }
         }
+    }
+
+    /// Once after an update, not over the lock screen or a summary the user has just opened.
+    private func showNews() {
+        guard hasCompletedOnboarding, hasSeenICloudSyncAnnouncement, !isLocked, pendingSummary == nil, !DemoMode.isEnabled,
+              !WhatsNew.unseen(since: UserDefaults.standard.string(forKey: WhatsNew.seenKey)).isEmpty else { return }
+        showWhatsNew = true
     }
 
     private func authenticate() {

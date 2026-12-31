@@ -2,7 +2,7 @@ UPDATE ALL YOUR DEVICES
 With iCloud sync, a device with an older version can bring back services you deleted, or lose the order of your groups. Both are fixed here.
 
 YOUR CHOICE
-• Colors: tap a value and choose from which number it turns yellow, orange or red
+• Colors: tap a value and choose from which number it turns yellow, orange or red, or turn its colors off
 • The values in the list in your own order, or problems first
 
 NAMES INSTEAD OF NUMBERS
@@ -19,7 +19,7 @@ NEWLY SUPPORTED
 MORE USEFUL VALUES
 • UGREEN NAS: processor and memory in use
 • Proxmox: offline nodes, fullest storage and failed backups
-• Glances: network traffic, hottest sensor, warnings
+• Glances: every disk, network traffic, hottest sensor, warnings
 • Sonarr and Radarr: the problems they report themselves
 • AdGuard Home: whether protection is on
 

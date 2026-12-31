@@ -21,6 +21,7 @@ struct SettingsView: View {
     @Environment(\.isPresented) private var isPresented
     @State private var showImporter = false
     @State private var importResultMessage: String?
+    @State private var showWhatsNew = false
     @State private var showNotificationSchedules = false
     @State private var showClearHistoryConfirm = false
 
@@ -239,6 +240,9 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
+                    Button { showWhatsNew = true } label: {
+                        Label("What's New", systemImage: "sparkles")
+                    }
                     WebLink("Help and Website", icon: "questionmark.circle", url: Website.home)
                     WebLink("Send Feedback", icon: "envelope", url: feedbackURL)
                     WebLink("Privacy Policy", icon: "hand.raised.fill", url: Website.privacy)
@@ -254,6 +258,9 @@ struct SettingsView: View {
                         Button("Done") { dismiss() }
                     }
                 }
+            }
+            .sheet(isPresented: $showWhatsNew) {
+                WhatsNewView(releases: WhatsNew.releases) { showWhatsNew = false }
             }
             .sheet(isPresented: $showNotificationSchedules) {
                 NotificationSchedulesView(vm: vm)

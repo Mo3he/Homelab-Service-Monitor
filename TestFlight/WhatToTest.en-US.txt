@@ -12,7 +12,8 @@ Most needed, because the connection is new:
 - UniFi: use a local account without two-factor login. Dream Machine and other consoles: port 443. UniFi OS Server: port 11443. Classic controller: port 8443.
 
 New in this build:
-- UGREEN NAS: RAM now shows how much is in use. In the last build it often said only "installed". It should match the Task Manager of the NAS. If it still says "installed", please tell us the version of UGOS.
+- What's New appears once after the update. You can open it again in Settings, under About.
+- UGREEN NAS: RAM now shows how much is in use. Before, it often said only "installed". It should match the Task Manager of the NAS. If it still says "installed", please tell us the version of UGOS.
 - Glances shows every disk, not only one. If Glances runs in a container, it only knows the disks that the container can see.
 - Low batteries, updates and other lists: the page of the service shows all names. For more than six, tap the value.
 - Colors can be off for a value: tap it, then Colors, then Off.

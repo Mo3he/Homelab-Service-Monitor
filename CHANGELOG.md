@@ -16,6 +16,7 @@ All notable changes to Homelab Service Monitor are documented here.
 - UGREEN NAS: processor and memory in use (also in GB), and how full each volume is.
 - Glances: hottest sensor, warnings, containers and uptime.
 - Your own limits for the color of a value: tap the value, then Colors, and choose from where it is yellow, orange or red.
+- What's New: shown once after an update, and always in Settings.
 - Settings, Service list: the values in each row in your order, or problems first.
 - Colors can also be off for a value. It then has no color and never counts as a problem.
 - The page of a service shows all names, such as every low battery. For long lists such as "9: Door, Lock +7", tap the value.
