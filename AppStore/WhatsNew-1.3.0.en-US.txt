@@ -1,33 +1,29 @@
-UPDATE ALL YOUR DEVICES
-With iCloud sync, a device with an older version can bring back services you deleted, or lose the order of your groups. Both are fixed here.
+CHOOSE YOUR OWN COLORS
+Decide when a value turns yellow, orange or red, or turn colors off. Tap any value, then Colors.
 
-YOUR CHOICE
-• Colors: tap a value and choose from which number it turns yellow, orange or red, or turn its colors off
-• The values in the list in your own order, or problems first
+SEE WHAT NEEDS ATTENTION
+• Home Assistant names the devices with low batteries and the updates that are waiting
+• Portainer names stopped and unhealthy containers
+• Nginx Proxy Manager shows which certificate expires next
+• UniFi names the devices that are offline
+• Show problems first, or keep the values in your own order
 
-NAMES INSTEAD OF NUMBERS
-• Home Assistant: which updates are waiting and which batteries are low
-• Portainer: which containers are stopped or unhealthy
-• Nginx Proxy Manager: which certificate expires next, and when
-• UniFi: which devices are offline or lost contact
-
-NEWLY SUPPORTED
-• Pi-hole 6
-• TrueNAS 26 (over HTTPS)
-• UniFi OS consoles such as the Dream Machine, and UniFi OS Server
-
-MORE USEFUL VALUES
-• UGREEN NAS: processor and memory in use
-• Proxmox: offline nodes, fullest storage and failed backups
-• Glances: every disk, network traffic, hottest sensor, warnings
-• Sonarr and Radarr: the problems they report themselves
+MORE FROM YOUR SERVERS
+• UGREEN: processor and memory use
+• Glances: every disk, network traffic and the hottest sensor
+• Proxmox: offline nodes, storage and failed backups
+• Sonarr and Radarr: the problems they report
 • AdGuard Home: whether protection is on
 
-FIXED
-• Proxmox showed HTTP 501
-• OpenWrt showed a lost internet connection as connected
-• Certificates that expire soon were not counted
-• Wrong torrent counts in qBittorrent
-• The Vaultwarden admin token had no effect
+MORE SYSTEMS SUPPORTED
+Pi-hole 6, TrueNAS 26, and UniFi consoles such as the Dream Machine.
 
-Thank you to everyone who reported a problem.
+FIXES
+• More reliable iCloud sync: deleted services stay deleted, and your groups keep their order. For this to work, install 1.3.0 on all your devices.
+• Proxmox no longer shows an HTTP 501 error
+• OpenWrt now shows when the internet connection is down
+• qBittorrent shows the right torrent counts
+• Certificates that expire soon are now counted
+• The Vaultwarden admin token now works
+
+Thank you to everyone who reported a problem!
