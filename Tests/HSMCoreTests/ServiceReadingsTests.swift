@@ -1,0 +1,88 @@
+import XCTest
+@testable import HSMCore
+
+final class ServiceReadingsTests: XCTestCase {
+    func testCertificatesThatEndSoon() {
+        let now = ISO8601DateFormatter().date(from: "2025-10-01T00:00:00Z")!
+        func read(_ dates: String?...) -> CertificateExpiry { CertificateExpiry(dates: dates, now: now) }
+        // As sent by Nginx Proxy Manager, now and before.
+        XCTAssertEqual(read("2025-10-28T04:17:54.000Z").text, "1 cert")
+        XCTAssertEqual(read("2025-10-28 04:17:54").text, "1 cert")
+        XCTAssertEqual(read("2025-10-28T04:17:54Z", "2025-09-01T00:00:00.000Z").text, "2 certs", "one has ended")
+        XCTAssertEqual(read("2025-12-28T04:17:54.000Z").text, "0 certs")
+        XCTAssertEqual(read().text, "0 certs")
+        XCTAssertEqual(read("soon", "2025-12-28T04:17:54.000Z").text, "Unknown")
+        XCTAssertEqual(read(nil, "2025-10-28T04:17:54.000Z").text, "1 cert")
+        XCTAssertEqual(CertificateExpiry.date("2025-10-28 04:17:54"), CertificateExpiry.date("2025-10-28T04:17:54.000Z"))
+    }
+
+    func testOpenWrtWAN() {
+        func interface(_ name: String, up: Bool, _ address: String? = nil, route: Bool = false) -> [String: Any] {
+            ["interface": name, "up": up, "ipv4-address": address.map { [["address": $0, "mask": 24]] } ?? [],
+             "route": route ? [["target": "0.0.0.0", "mask": 0, "nexthop": "192.0.2.1"]] : []]
+        }
+        let lan = interface("lan", up: true, "192.168.1.1"), loopback = interface("loopback", up: true, "127.0.0.1")
+
+        let up = OpenWrtWAN(interfaces: [lan, loopback, interface("wan", up: true, "192.0.2.7"), interface("wan6", up: false)])
+        XCTAssertEqual(up?.state, .connected)
+        XCTAssertEqual(up?.address, "192.0.2.7")
+
+        let down = OpenWrtWAN(interfaces: [lan, loopback, interface("wan", up: false), interface("wan6", up: false)])
+        XCTAssertEqual(down?.state, .disconnected)
+        XCTAssertNil(down?.address)
+
+        XCTAssertEqual(OpenWrtWAN(interfaces: [lan, interface("wan", up: false), interface("wan6", up: true)])?.state, .onlyIPv6)
+        XCTAssertEqual(OpenWrtWAN(interfaces: [interface("wan", up: false), interface("wan6", up: true), interface("wan6_4", up: true)])?.state,
+                       .connected, "IPv4 over IPv6")
+        XCTAssertEqual(OpenWrtWAN(interfaces: [interface("wan", up: false), interface("wanb", up: true, "192.0.2.8")])?.address, "192.0.2.8")
+        XCTAssertEqual(OpenWrtWAN(interfaces: [lan, interface("fiber", up: true, "192.0.2.9", route: true)])?.address, "192.0.2.9")
+        XCTAssertNil(OpenWrtWAN(interfaces: [loopback, interface("lan", up: true, "192.168.1.2", route: true)]), "access point")
+    }
+
+    func testTorrentStates() {
+        let counts = TorrentCounts(states: ["uploading", "stalledUP", "forcedUP", "downloading", "stalledDL", "metaDL", "forcedDL",
+                                            "error", "missingFiles", "stoppedUP", "pausedDL", "queuedDL", "unknown", nil])
+        XCTAssertEqual(counts.total, 14)
+        XCTAssertEqual(counts.seeding, 3)
+        XCTAssertEqual(counts.downloading, 4)
+        XCTAssertEqual(counts.errors, 2)
+    }
+
+    func testVaultwardenLogin() {
+        XCTAssertEqual(VaultwardenLogin(statusCode: 200, setCookie: "VW_ADMIN=a.b-c; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=1200"),
+                       .accepted(cookie: "VW_ADMIN=a.b-c"))
+        XCTAssertEqual(VaultwardenLogin(statusCode: 401, setCookie: nil), .refused)
+        XCTAssertEqual(VaultwardenLogin(statusCode: 429, setCookie: nil), .tooMany)
+        XCTAssertEqual(VaultwardenLogin(statusCode: 404, setCookie: nil), .notAvailable)
+        XCTAssertEqual(VaultwardenLogin(statusCode: 200, setCookie: "VW_ADMIN=; Path=/admin; Max-Age=0"), .notAvailable)
+    }
+
+    func testProxmoxCluster() {
+        let cluster = ProxmoxCluster(resources: [
+            ["type": "node", "node": "pve2", "status": "online", "cpu": 0.91, "mem": 20, "maxmem": 100],
+            ["type": "node", "node": "pve1", "status": "online", "cpu": 0, "mem": 70, "maxmem": 100],
+            ["type": "node", "node": "pve3", "status": "offline"],
+            ["type": "qemu", "vmid": 100, "status": "running", "template": 0],
+            ["type": "qemu", "vmid": 101, "status": "stopped", "template": 0],
+            ["type": "qemu", "vmid": 900, "status": "stopped", "template": 1],
+            ["type": "lxc", "vmid": 200, "status": "running"],
+            ["type": "storage", "storage": "local", "node": "pve1", "status": "available", "disk": 30, "maxdisk": 100],
+            ["type": "storage", "storage": "tank", "node": "pve2", "status": "available", "disk": 93, "maxdisk": 100],
+            ["type": "storage", "storage": "gone", "node": "pve3", "status": "unknown", "disk": 0, "maxdisk": 0],
+            ["type": "sdn", "sdn": "localnetwork", "status": "ok"]
+        ])
+        XCTAssertEqual(cluster.onlineNodes, ["pve1", "pve2"])
+        XCTAssertEqual(cluster.offlineNodes, ["pve3"])
+        XCTAssertEqual(cluster.guests, 3)
+        XCTAssertEqual(cluster.runningGuests, 2)
+        XCTAssertEqual(cluster.cpu, .init(percent: 91, name: "pve2"))
+        XCTAssertEqual(cluster.memory, .init(percent: 70, name: "pve1"))
+        XCTAssertEqual(cluster.storage, .init(percent: 93, name: "tank"))
+        XCTAssertNil(ProxmoxCluster(resources: []).cpu)
+
+        XCTAssertEqual(ProxmoxCluster.failedBackups([
+            ["type": "vzdump", "status": "OK"], ["type": "vzdump", "status": "WARNINGS: 1"], ["type": "vzdump"],
+            ["type": "vzdump", "status": "job errors"], ["type": "vzstart", "status": "failed"]
+        ]), 1)
+    }
+}

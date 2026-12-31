@@ -178,7 +178,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .overseerr:     return "Settings → General → API Key"
         case .truenas:       return "Credentials → API Keys → Add"
         case .pihole:        return "Settings → API → Show API token"
-        case .vaultwarden:   return "Admin panel token set during server setup."
+        case .vaultwarden:   return "Admin panel token set during server setup. If the server stores it as a hash ($argon2...), enter the password it was made from."
         case .immich:        return "User Settings → API Keys → New API Key"
         case .uptimeKuma:    return "Settings → API Keys → Add API Key. You see all your monitors here, and can set an alert for each one."
         case .paperless:     return "Settings → API → Generate Token"

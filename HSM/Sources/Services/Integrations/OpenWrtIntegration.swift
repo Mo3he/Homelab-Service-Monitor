@@ -65,22 +65,18 @@ struct OpenWrtIntegration: ServiceIntegration {
             metrics.append(ServiceMetric(label: "Model", value: model, icon: "wifi.router.fill", color: .secondary))
         }
 
-        // Find WAN interface dynamically (works on OpenWrt, EdgeRouter X, and other variants)
         if let dump = try? await ifDumpResult,
            let ifaces = dump["interface"] as? [[String: Any]] {
-            let wan = ifaces.first(where: { ($0["interface"] as? String)?.lowercased().contains("wan") == true && ($0["up"] as? Bool) == true })
-                   ?? ifaces.first(where: { ($0["up"] as? Bool) == true && ($0["interface"] as? String) != "loopback" && ($0["interface"] as? String) != "lo" && ($0["ipv4-address"] as? [[String: Any]])?.isEmpty == false })
-            if let wan {
-                let up = (wan["up"] as? Bool) == true
+            if let wan = OpenWrtWAN(interfaces: ifaces) {
+                let isDown = wan.state == .disconnected
                 metrics.append(ServiceMetric(
                     label: "WAN",
-                    value: up ? "Connected" : "Disconnected",
-                    icon: up ? "network" : "network.slash",
-                    color: up ? .green : .red,
-                    isAlert: !up
+                    value: isDown ? "Disconnected" : wan.state == .onlyIPv6 ? "IPv6 only" : "Connected",
+                    icon: isDown ? "network.slash" : "network",
+                    color: isDown ? .red : wan.state == .onlyIPv6 ? .orange : .green,
+                    isAlert: isDown
                 ))
-                if let ipv4 = (wan["ipv4-address"] as? [[String: Any]])?.first,
-                   let ip = ipv4["address"] as? String {
+                if let ip = wan.address {
                     metrics.append(ServiceMetric(label: "WAN IP", value: ip, icon: "globe", color: .secondary))
                 }
             }

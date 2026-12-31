@@ -67,13 +67,19 @@ struct QBittorrentIntegration: ServiceIntegration {
         }
 
         if let torrents {
-            let downloading = torrents.filter { ($0["state"] as? String)?.contains("downloading") == true }.count
-            let seeding     = torrents.filter { ($0["state"] as? String)?.contains("seeding") == true }.count
+            let counts = TorrentCounts(states: torrents.map { $0["state"] as? String })
             metrics.append(ServiceMetric(
                 label: "Torrents",
-                value: "\(torrents.count) total · \(downloading) DL · \(seeding) seed",
+                value: "\(counts.total) total · \(counts.downloading) DL · \(counts.seeding) seed",
                 icon: "arrow.down.circle",
                 color: .primary
+            ))
+            metrics.append(ServiceMetric(
+                label: "Torrent errors",
+                value: "\(counts.errors)",
+                icon: "exclamationmark.triangle.fill",
+                color: counts.errors > 0 ? .orange : .secondary,
+                isAlert: counts.errors > 0
             ))
         }
 
