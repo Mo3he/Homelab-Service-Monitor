@@ -7,9 +7,9 @@ struct ProxmoxIntegration: ServiceIntegration {
             return [ServiceMetric(label: "Credentials required", value: "Swipe → Edit", icon: "key.fill", color: .orange)]
         }
         let base = baseURL(service)
-        let (cluster, failedBackups) = try await Self.sessions.run(service) {
+        let (cluster, failed) = try await Self.sessions.run(service) {
             try await signIn(base: base, username: username, password: password)
-        } work: { session in
+        } work: { session -> (ProxmoxCluster, Int?) in
             // Renewed in time, so that it does not end between two requests of one check.
             if Date().timeIntervalSince(session.start) > 100 * 60 { throw IntegrationError.authFailed }
             let cookie = session.cookie
@@ -50,9 +50,9 @@ struct ProxmoxIntegration: ServiceIntegration {
             metrics.append(ServiceMetric(label: "Fullest storage", value: text(storage, named: true), icon: "internaldrive",
                                          color: storage.percent > 85 ? .orange : .primary, isAlert: storage.percent > 85))
         }
-        if let failedBackups {
-            metrics.append(ServiceMetric(label: "Failed backups (24 h)", value: "\(failedBackups)", icon: "externaldrive.badge.timemachine",
-                                         color: failedBackups > 0 ? .orange : .secondary, isAlert: failedBackups > 0))
+        if let failed {
+            metrics.append(ServiceMetric(label: "Failed backups (24 h)", value: "\(failed)", icon: "externaldrive.badge.timemachine",
+                                         color: failed > 0 ? .orange : .secondary, isAlert: failed > 0))
         }
         return metrics
     }
