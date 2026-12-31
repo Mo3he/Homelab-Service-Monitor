@@ -7,72 +7,103 @@ struct ProxmoxIntegration: ServiceIntegration {
             return [ServiceMetric(label: "Credentials required", value: "Swipe → Edit", icon: "key.fill", color: .orange)]
         }
         let base = baseURL(service)
-
-        // Authenticate
-        guard let authURL = URL(string: "\(base)/api2/json/access/ticket") else { throw IntegrationError.badURL }
-        var authReq = URLRequest(url: authURL)
-        authReq.httpMethod = "POST"
-        authReq.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        authReq.timeoutInterval = 8
-        authReq.httpBody = FormBody.encode([("username", username), ("password", password)])
-        let (authData, authResp) = try await IntegrationHTTP.session.data(for: authReq)
-        if Redirect.happened(from: authURL, response: authResp) { throw IntegrationError.redirected }
-        if let http = authResp as? HTTPURLResponse, http.statusCode == 401 { throw IntegrationError.authFailed }
-
-        guard let authJSON = try? JSONSerialization.jsonObject(with: authData) as? [String: Any],
-              let data = authJSON["data"] as? [String: Any],
-              let ticket = data["ticket"] as? String,
-              let csrf = data["CSRFPreventionToken"] as? String
-        else { throw IntegrationError.unexpectedFormat }
-
-        let cookies = "PVEAuthCookie=\(ticket)"
-        let headers = ["Cookie": cookies, "CSRFPreventionToken": csrf]
-
-        // Fetch nodes
-        guard let nodesURL = URL(string: "\(base)/api2/json/nodes") else { throw IntegrationError.badURL }
-        let nodesJSON = try await fetchJSON(url: nodesURL, headers: headers)
-        guard let nodesData = nodesJSON as? [String: Any],
-              let nodes = nodesData["data"] as? [[String: Any]]
-        else { throw IntegrationError.unexpectedFormat }
-
-        var metrics: [ServiceMetric] = []
-        let onlineNodes = nodes.filter { ($0["status"] as? String) == "online" }
-        metrics.append(ServiceMetric(label: "Nodes", value: "\(onlineNodes.count)/\(nodes.count)", icon: "server.rack", color: onlineNodes.count == nodes.count ? .green : .orange))
-
-        var totalVMs = 0
-        var runningVMs = 0
-        for node in onlineNodes {
-            guard let nodeName = node["node"] as? String,
-                  let vmURL = URL(string: "\(base)/api2/json/nodes/\(nodeName)/qemu") else { continue }
-            if let vmJSON = try? await fetchJSON(url: vmURL, headers: headers) as? [String: Any],
-               let vms = vmJSON["data"] as? [[String: Any]] {
-                totalVMs += vms.count
-                runningVMs += vms.filter { ($0["status"] as? String) == "running" }.count
+        let (cluster, failed) = try await Self.sessions.run(service) {
+            try await signIn(base: base, username: username, password: password)
+        } work: { session -> (ProxmoxCluster, Int?) in
+            // Renewed in time, so that it does not end between two requests of one check.
+            if Date().timeIntervalSince(session.start) > 100 * 60 { throw IntegrationError.authFailed }
+            let cookie = session.cookie
+            guard let resources = try await rows("cluster/resources", base: base, cookie: cookie) else {
+                throw IntegrationError.unexpectedFormat
             }
-            // LXC containers
-            if let ctURL = URL(string: "\(base)/api2/json/nodes/\(nodeName)/lxc"),
-               let ctJSON = try? await fetchJSON(url: ctURL, headers: headers) as? [String: Any],
-               let cts = ctJSON["data"] as? [[String: Any]] {
-                totalVMs += cts.count
-                runningVMs += cts.filter { ($0["status"] as? String) == "running" }.count
-            }
-        }
-        if totalVMs > 0 {
-            metrics.append(ServiceMetric(label: "VMs running", value: "\(runningVMs)/\(totalVMs)", icon: "cpu.fill", color: runningVMs == totalVMs ? .green : .orange))
+            let cluster = ProxmoxCluster(resources: resources)
+            return (cluster, await failedBackups(on: cluster.onlineNodes, base: base, cookie: cookie))
         }
 
-        // CPU / memory from first online node
-        if let first = onlineNodes.first {
-            if let cpu = first["cpu"] as? Double {
-                let pct = Int(cpu * 100)
-                metrics.append(ServiceMetric(label: "CPU", value: "\(pct)%", icon: "cpu", color: pct > 80 ? .red : .primary, isAlert: pct > 80))
-            }
-            if let mem = first["mem"] as? Int, let maxmem = first["maxmem"] as? Int, maxmem > 0 {
-                let pct = Int(Double(mem) / Double(maxmem) * 100)
-                metrics.append(ServiceMetric(label: "RAM", value: "\(pct)%", icon: "memorychip", color: pct > 85 ? .orange : .primary, isAlert: pct > 85))
-            }
+        let nodeCount = cluster.onlineNodes.count + cluster.offlineNodes.count
+        let offline = cluster.offlineNodes.count
+        var metrics = [
+            ServiceMetric(label: "Nodes", value: "\(cluster.onlineNodes.count)/\(nodeCount)", icon: "server.rack",
+                          color: offline == 0 ? .green : .orange)
+        ]
+        if nodeCount > 1 {
+            metrics.append(ServiceMetric(label: "Nodes offline", value: UnifiDevices.text(cluster.offlineNodes),
+                                         icon: offline == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                         color: offline == 0 ? .green : .orange, isAlert: offline > 0))
+        }
+        if cluster.guests > 0 {
+            // Not a warning: some are off on purpose.
+            metrics.append(ServiceMetric(label: "VMs running", value: "\(cluster.runningGuests)/\(cluster.guests)", icon: "cpu.fill"))
         }
 
+        /// The number comes first: alert rules read it.
+        func text(_ peak: ProxmoxCluster.Peak, named: Bool) -> String { "\(peak.percent)%" + (named ? " \(peak.name)" : "") }
+        if let cpu = cluster.cpu {
+            metrics.append(ServiceMetric(label: "CPU", value: text(cpu, named: nodeCount > 1), icon: "cpu",
+                                         color: cpu.percent > 80 ? .red : .primary, isAlert: cpu.percent > 80))
+        }
+        if let memory = cluster.memory {
+            metrics.append(ServiceMetric(label: "RAM", value: text(memory, named: nodeCount > 1), icon: "memorychip",
+                                         color: memory.percent > 85 ? .orange : .primary, isAlert: memory.percent > 85))
+        }
+        if let storage = cluster.storage {
+            metrics.append(ServiceMetric(label: "Fullest storage", value: text(storage, named: true), icon: "internaldrive",
+                                         color: storage.percent > 85 ? .orange : .primary, isAlert: storage.percent > 85))
+        }
+        if let failed {
+            metrics.append(ServiceMetric(label: "Failed backups (24 h)", value: "\(failed)", icon: "externaldrive.badge.timemachine",
+                                         color: failed > 0 ? .orange : .secondary, isAlert: failed > 0))
+        }
         return metrics
+    }
+
+    /// nil when the tasks of a node cannot be read: 0 would say that all is well.
+    private func failedBackups(on nodes: [String], base: String, cookie: String) async -> Int? {
+        let since = Int(Date().timeIntervalSince1970) - 24 * 3600
+        var failed = 0
+        for node in nodes {
+            guard let tasks = try? await rows("nodes/\(node)/tasks?typefilter=vzdump&limit=500&since=\(since)",
+                                              base: base, cookie: cookie) else { return nil }
+            failed += ProxmoxCluster.failedBackups(tasks)
+        }
+        return failed
+    }
+
+    private func rows(_ path: String, base: String, cookie: String) async throws -> [[String: Any]]? {
+        guard let url = URL(string: "\(base)/api2/json/\(path)") else { throw IntegrationError.badURL }
+        let answer = try await fetchJSON(url: url, headers: ["Cookie": cookie], storesCookies: false)
+        return (answer as? [String: Any])?["data"] as? [[String: Any]]
+    }
+
+    // MARK: - Session
+
+    /// Proxmox ends it after two hours.
+    private struct Session {
+        let cookie: String
+        let start = Date()
+    }
+    private static let sessions = SessionStore<Session>()
+
+    private func signIn(base: String, username: String, password: String) async throws -> Session {
+        guard let url = URL(string: "\(base)/api2/json/access/ticket") else { throw IntegrationError.badURL }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 8
+        request.httpShouldHandleCookies = false
+        request.httpBody = FormBody.encode([("username", username), ("password", password)])
+
+        let (body, response) = try await IntegrationHTTP.session.data(for: request)
+        if Redirect.happened(from: url, response: response) { throw IntegrationError.redirected }
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 401 { throw IntegrationError.authFailed }
+            if http.statusCode >= 500 { throw IntegrationError.serviceError(statusCode: http.statusCode) }
+        }
+        guard let data = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["data"] as? [String: Any],
+              let ticket = data["ticket"] as? String else { throw IntegrationError.unexpectedFormat }
+        if (data["NeedTFA"] as? NSNumber)?.boolValue == true {
+            throw IntegrationError.signInNeeded("This account has two-factor login. Use a Proxmox account without it.")
+        }
+        return Session(cookie: "PVEAuthCookie=\(ticket)")
     }
 }

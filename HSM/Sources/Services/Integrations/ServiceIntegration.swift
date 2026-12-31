@@ -84,8 +84,8 @@ enum IntegrationProvider {
 
 // Shared JSON fetch helper
 extension ServiceIntegration {
-    func fetchJSON(url: URL, headers: [String: String] = [:]) async throws -> Any {
-        let data = try await fetchData(url: url, headers: headers)
+    func fetchJSON(url: URL, headers: [String: String] = [:], storesCookies: Bool = true) async throws -> Any {
+        let data = try await fetchData(url: url, headers: headers, storesCookies: storesCookies)
         do {
             return try JSONSerialization.jsonObject(with: data)
         } catch {
@@ -93,8 +93,10 @@ extension ServiceIntegration {
         }
     }
 
-    func fetchData(url: URL, headers: [String: String] = [:]) async throws -> Data {
+    /// `storesCookies`: false when `headers` has the session cookie. A stored cookie would replace it.
+    func fetchData(url: URL, headers: [String: String] = [:], storesCookies: Bool = true) async throws -> Data {
         var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = storesCookies
         request.timeoutInterval = 8
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
         let (data, response) = try await IntegrationHTTP.session.data(for: request)
@@ -135,6 +137,44 @@ extension ServiceIntegration {
             return max(0, date.timeIntervalSinceNow)
         }
         return nil
+    }
+}
+
+/// Keeps the session of a login between checks, in memory only, instead of logging in at every check.
+final class SessionStore<Session>: @unchecked Sendable {
+    private struct Entry {
+        let base: String
+        let login: LoginPause<IntegrationError>.Login
+        let session: Session
+    }
+
+    private let lock = NSLock()
+    private var entries: [UUID: Entry] = [:]
+
+    /// Runs `work` with the session kept for this service. Signs in when there is none, or when the
+    /// server refuses it because it has ended. `work` throws `.authFailed` in that case.
+    func run<Answer>(_ service: Service, signIn: () async throws -> Session,
+                     work: (Session) async throws -> Answer) async throws -> Answer {
+        let login = LoginPause<IntegrationError>.Login(service)
+        // "Test Connection" keeps nothing.
+        let isTest = IntegrationHTTP.testSession != nil
+
+        if !isTest, let known = lock.withLock({ entries[service.id] }),
+           known.base == service.baseURL, known.login == login {
+            do {
+                // A session that has ended is no refused login.
+                return try await RefusalLog.$current.withValue(nil) { try await work(known.session) }
+            } catch IntegrationError.authFailed {
+                lock.withLock { entries[service.id] = nil }
+            }
+        }
+
+        let session = try await signIn()
+        let answer = try await work(session)
+        if !isTest {
+            lock.withLock { entries[service.id] = Entry(base: service.baseURL, login: login, session: session) }
+        }
+        return answer
     }
 }
 

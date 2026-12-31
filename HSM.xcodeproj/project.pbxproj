@@ -21,6 +21,7 @@
 		2A4F9621D703B3CCC9859ED4 /* DemoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3675AE7276B8B35F89B6D47 /* DemoMode.swift */; };
 		2B4A18E3189DB316E0FC0680 /* Service.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95553AE0749371F81C6238C2 /* Service.swift */; };
 		5EA4ADD2E55000000000A001 /* ServiceAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000A002 /* ServiceAddress.swift */; };
+		5EA4EAD1465000000000A001 /* ServiceReadings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4EAD1465000000000A002 /* ServiceReadings.swift */; };
 		5EA4ADD2E55000000000E001 /* UptimeLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000E002 /* UptimeLog.swift */; };
 		5EA4ADD2E55000000000F001 /* KumaMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E55000000000F002 /* KumaMetrics.swift */; };
 		5EA4ADD2E550000000009001 /* RatingRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA4ADD2E550000000009002 /* RatingRule.swift */; };
@@ -192,6 +193,7 @@
 		9517BCF3608FBA1D18C1C6B9 /* PiholeIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiholeIntegration.swift; sourceTree = "<group>"; };
 		95553AE0749371F81C6238C2 /* Service.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Service.swift; sourceTree = "<group>"; };
 		5EA4ADD2E55000000000A002 /* ServiceAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceAddress.swift; sourceTree = "<group>"; };
+		5EA4EAD1465000000000A002 /* ServiceReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceReadings.swift; sourceTree = "<group>"; };
 		5EA4ADD2E55000000000E002 /* UptimeLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UptimeLog.swift; sourceTree = "<group>"; };
 		5EA4ADD2E55000000000F002 /* KumaMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KumaMetrics.swift; sourceTree = "<group>"; };
 		5EA4ADD2E550000000009002 /* RatingRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RatingRule.swift; sourceTree = "<group>"; };
@@ -422,6 +424,7 @@
 				BE076AFDAA0AFF2735951A7F /* MetricSummarySchedule.swift */,
 				95553AE0749371F81C6238C2 /* Service.swift */,
 				5EA4ADD2E55000000000A002 /* ServiceAddress.swift */,
+				5EA4EAD1465000000000A002 /* ServiceReadings.swift */,
 				5EA4ADD2E55000000000B002 /* CheckRules.swift */,
 				5EA4ADD2E550000000009002 /* RatingRule.swift */,
 				5EA4ADD2E55000000000F002 /* KumaMetrics.swift */,
@@ -596,6 +599,7 @@
 				AFDFDA399BC5E9779F04E7FD /* QBittorrentIntegration.swift in Sources */,
 				2B4A18E3189DB316E0FC0680 /* Service.swift in Sources */,
 				5EA4ADD2E55000000000A001 /* ServiceAddress.swift in Sources */,
+				5EA4EAD1465000000000A001 /* ServiceReadings.swift in Sources */,
 				5EA4ADD2E55000000000B001 /* CheckRules.swift in Sources */,
 				5EA4ADD2E550000000009001 /* RatingRule.swift in Sources */,
 				5EA4ADD2E55000000000F001 /* KumaMetrics.swift in Sources */,

@@ -80,18 +80,13 @@ struct NginxProxyManagerIntegration: ServiceIntegration {
             if let certs = certsAny as? [[String: Any]] {
                 metrics.append(ServiceMetric(label: "SSL certs", value: "\(certs.count)", icon: "lock.fill", color: .blue))
 
-                let expiringSoon = certs.filter { cert -> Bool in
-                    guard let expires = cert["expires_on"] as? String else { return false }
-                    let fmt = ISO8601DateFormatter()
-                    guard let date = fmt.date(from: expires) else { return false }
-                    return date.timeIntervalSinceNow < 30 * 86400
-                }.count
+                let expiry = CertificateExpiry(dates: certs.map { $0["expires_on"] as? String })
                 metrics.append(ServiceMetric(
                     label: "Expiring soon",
-                    value: "\(expiringSoon) cert\(expiringSoon == 1 ? "" : "s")",
+                    value: expiry.text,
                     icon: "exclamationmark.shield.fill",
-                    color: expiringSoon > 0 ? .orange : .secondary,
-                    isAlert: expiringSoon > 0
+                    color: expiry.soon > 0 || expiry.unreadable > 0 ? .orange : .secondary,
+                    isAlert: expiry.soon > 0
                 ))
             }
         } catch IntegrationError.authFailed {

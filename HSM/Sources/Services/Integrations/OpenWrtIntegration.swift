@@ -8,34 +8,24 @@ struct OpenWrtIntegration: ServiceIntegration {
 
         guard let ubusURL = URL(string: "\(base)/ubus") else { throw IntegrationError.badURL }
 
-        // Login via ubus JSON-RPC
-        let loginBody: [String: Any] = [
-            "jsonrpc": "2.0", "id": 1, "method": "call",
-            "params": ["00000000000000000000000000000000", "session", "login",
-                       ["username": username, "password": password]]
-        ]
-        var loginReq = URLRequest(url: ubusURL)
-        loginReq.httpMethod = "POST"
-        loginReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        loginReq.httpBody = try? JSONSerialization.data(withJSONObject: loginBody)
-        let (loginData, _) = try await IntegrationHTTP.session.data(for: loginReq)
-
-        let result = (try? JSONSerialization.jsonObject(with: loginData) as? [String: Any])?["result"] as? [Any] ?? []
-        if let code = result.first as? Int, code != 0 { throw IntegrationError.authFailed }   // 6 = permission denied
-        guard result.count >= 2,
-              let sessionData = result[1] as? [String: Any],
-              let session = sessionData["ubus_rpc_session"] as? String else {
-            throw IntegrationError.unexpectedFormat
+        let (info, board, dump) = try await Self.sessions.run(service) {
+            try await signIn(url: ubusURL, username: username, password: password)
+        } work: { session in
+            async let infoResult  = ubusCall(url: ubusURL, session: session, object: "system", method: "info")
+            async let boardResult = ubusCall(url: ubusURL, session: session, object: "system", method: "board")
+            async let dumpResult  = ubusCall(url: ubusURL, session: session, object: "network.interface", method: "dump")
+            let answers = try await [infoResult, boardResult, dumpResult]
+            // All refused: the session has ended. One or two: this account may not see everything.
+            if answers.allSatisfy({ if case .denied = $0 { true } else { false } }) { throw IntegrationError.authFailed }
+            let data = answers.map { answer -> [String: Any]? in
+                if case .data(let data) = answer { data } else { nil }
+            }
+            return (data[0], data[1], data[2])
         }
-
-        // Fetch system info, board model, and all interfaces in parallel
-        async let infoResult   = ubusCall(url: ubusURL, session: session, object: "system", method: "info")
-        async let boardResult  = ubusCall(url: ubusURL, session: session, object: "system", method: "board")
-        async let ifDumpResult = ubusCall(url: ubusURL, session: session, object: "network.interface", method: "dump")
 
         var metrics: [ServiceMetric] = []
 
-        if let info = try? await infoResult {
+        if let info {
             if let uptime = info["uptime"] as? Int {
                 metrics.append(ServiceMetric(label: "Uptime", value: formatUptime(uptime), icon: "clock.fill", color: .primary))
             }
@@ -49,8 +39,7 @@ struct OpenWrtIntegration: ServiceIntegration {
                 ))
             }
             if let mem = info["memory"] as? [String: Int],
-               let total = mem["total"], let free = mem["free"], total > 0 {
-                let used = total - free
+               let total = mem["total"], let used = openWrtUsedMemory(mem) {
                 let pct = Double(used) / Double(total) * 100
                 metrics.append(ServiceMetric(
                     label: "Memory",
@@ -61,26 +50,21 @@ struct OpenWrtIntegration: ServiceIntegration {
             }
         }
 
-        if let board = try? await boardResult, let model = board["model"] as? String {
+        if let model = board?["model"] as? String {
             metrics.append(ServiceMetric(label: "Model", value: model, icon: "wifi.router.fill", color: .secondary))
         }
 
-        // Find WAN interface dynamically (works on OpenWrt, EdgeRouter X, and other variants)
-        if let dump = try? await ifDumpResult,
-           let ifaces = dump["interface"] as? [[String: Any]] {
-            let wan = ifaces.first(where: { ($0["interface"] as? String)?.lowercased().contains("wan") == true && ($0["up"] as? Bool) == true })
-                   ?? ifaces.first(where: { ($0["up"] as? Bool) == true && ($0["interface"] as? String) != "loopback" && ($0["interface"] as? String) != "lo" && ($0["ipv4-address"] as? [[String: Any]])?.isEmpty == false })
-            if let wan {
-                let up = (wan["up"] as? Bool) == true
+        if let ifaces = dump?["interface"] as? [[String: Any]] {
+            if let wan = OpenWrtWAN(interfaces: ifaces) {
+                let isDown = wan.state == .disconnected
                 metrics.append(ServiceMetric(
                     label: "WAN",
-                    value: up ? "Connected" : "Disconnected",
-                    icon: up ? "network" : "network.slash",
-                    color: up ? .green : .red,
-                    isAlert: !up
+                    value: isDown ? "Disconnected" : wan.state == .onlyIPv6 ? "IPv6 only" : "Connected",
+                    icon: isDown ? "network.slash" : "network",
+                    color: isDown ? .red : wan.state == .onlyIPv6 ? .orange : .green,
+                    isAlert: isDown
                 ))
-                if let ipv4 = (wan["ipv4-address"] as? [[String: Any]])?.first,
-                   let ip = ipv4["address"] as? String {
+                if let ip = wan.address {
                     metrics.append(ServiceMetric(label: "WAN IP", value: ip, icon: "globe", color: .secondary))
                 }
             }
@@ -93,24 +77,31 @@ struct OpenWrtIntegration: ServiceIntegration {
         return metrics
     }
 
-    private func ubusCall(url: URL, session: String, object: String, method: String) async throws -> [String: Any] {
-        let body: [String: Any] = [
-            "jsonrpc": "2.0", "id": 1, "method": "call",
-            "params": [session, object, method, [:] as [String: String]]
-        ]
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        let (data, _) = try await IntegrationHTTP.session.data(for: req)
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let result = json["result"] as? [Any],
-              result.count >= 2,
-              (result[0] as? Int) == 0,
-              let resultData = result[1] as? [String: Any] else {
+    /// The id of the session. Every call with it keeps it for another five minutes.
+    private static let sessions = SessionStore<String>()
+
+    private func signIn(url: URL, username: String, password: String) async throws -> String {
+        switch try await ubusCall(url: url, session: "00000000000000000000000000000000", object: "session", method: "login",
+                                  arguments: ["username": username, "password": password]) {
+        case .data(let data):
+            guard let session = data["ubus_rpc_session"] as? String else { throw IntegrationError.unexpectedFormat }
+            return session
+        case .denied:
+            throw IntegrationError.authFailed
+        case .unexpected:
             throw IntegrationError.unexpectedFormat
         }
-        return resultData
+    }
+
+    private func ubusCall(url: URL, session: String, object: String, method: String,
+                          arguments: [String: String] = [:]) async throws -> UbusAnswer {
+        let body: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "call", "params": [session, object, method, arguments] as [Any]]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        let (data, _) = try await IntegrationHTTP.session.data(for: request)
+        return UbusAnswer(data)
     }
 
     private func formatUptime(_ seconds: Int) -> String {

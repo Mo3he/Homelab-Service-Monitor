@@ -4,6 +4,29 @@ All notable changes to Homelab Service Monitor are documented here.
 
 ## [Unreleased]
 
+## [1.3.0]
+### Added
+- UniFi: devices offline by name, access points and switches online, WiFi experience, updates and interruptions in the last 24 hours.
+- Pi-hole 6, with the password of its web page or an app password. Pi-hole 5 still works.
+- TrueNAS 26. It needs HTTPS: TrueNAS revokes an API key that arrives over plain HTTP, so the app does not send it then.
+- TrueNAS: fullest pool and alerts below critical.
+- Proxmox: nodes offline, fullest storage and failed backups in the last 24 hours.
+- Problems that Sonarr and Radarr report, AdGuard Home protection, Portainer environments that are down, the fullest disk in Glances, and qBittorrent torrents with errors.
+### Changed
+- Proxmox: stopped virtual machines are no longer shown as a problem, and templates are not counted.
+- Home Assistant: unavailable entities are only a number, without a warning color.
+- Sonarr and Radarr: free space is that of the folder with the least space, not of all disks added up. Radarr does not count films that are not out yet as missing.
+- GitHub: only the workflow runs of the default branch count, and a few open issues are no longer orange.
+- UniFi, Proxmox, OpenWrt, qBittorrent, Pi-hole 6 and Vaultwarden keep their login instead of logging in at every check.
+### Fixed
+- UniFi OS (consoles such as the Dream Machine, and UniFi OS Server): the login was refused.
+- Proxmox showed HTTP 501.
+- Nginx Proxy Manager: certificates that expire soon were never counted.
+- OpenWrt: a lost internet connection was shown as connected, and memory included the cache.
+- qBittorrent: wrong numbers of downloading and seeding torrents.
+- Vaultwarden: the admin token had no effect.
+- TrueNAS: the uptime was missing.
+
 ## [1.2.0]
 ### Added
 - Uptime Kuma, a second address per service with its own port and scheme, and Test Connection.

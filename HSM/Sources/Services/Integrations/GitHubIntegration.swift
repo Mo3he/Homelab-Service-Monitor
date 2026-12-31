@@ -36,8 +36,9 @@ struct GitHubIntegration: ServiceIntegration {
         // Repo-specific metrics when a repository path (owner/repo) is configured
         let repoPath = service.username?.trimmingCharacters(in: .whitespaces) ?? ""
         if !repoPath.isEmpty && repoPath.contains("/") {
-            metrics += await repoInfo(path: repoPath, headers: headers)
-            metrics += await actionsRuns(path: repoPath, headers: headers)
+            let repo = await repository(path: repoPath, headers: headers)
+            if let repo { metrics += await repoInfo(repo, path: repoPath, headers: headers) }
+            metrics += await actionsRuns(path: repoPath, branch: repo?["default_branch"] as? String, headers: headers)
             metrics += await releaseDownloads(path: repoPath, headers: headers)
         }
 
@@ -84,11 +85,12 @@ struct GitHubIntegration: ServiceIntegration {
 
     // MARK: - Helpers
 
-    private func repoInfo(path: String, headers: [String: String]) async -> [ServiceMetric] {
-        guard let url = URL(string: "\(apiBase)/repos/\(path)"),
-              let repo = try? await fetchJSON(url: url, headers: headers) as? [String: Any]
-        else { return [] }
+    private func repository(path: String, headers: [String: String]) async -> [String: Any]? {
+        guard let url = URL(string: "\(apiBase)/repos/\(path)") else { return nil }
+        return try? await fetchJSON(url: url, headers: headers) as? [String: Any]
+    }
 
+    private func repoInfo(_ repo: [String: Any], path: String, headers: [String: String]) async -> [ServiceMetric] {
         var metrics: [ServiceMetric] = []
         if let stars = repo["stargazers_count"] as? Int {
             metrics.append(ServiceMetric(
@@ -130,7 +132,7 @@ struct GitHubIntegration: ServiceIntegration {
             label: prs == nil ? "Open issues and PRs" : "Open issues",
             value: "\(issues)",
             icon: "exclamationmark.circle",
-            color: issues > 50 ? .red : issues > 0 ? .orange : .green,
+            color: issues > 50 ? .red : .primary,
             isAlert: issues > 50
         )]
         if let prs {
@@ -156,17 +158,17 @@ struct GitHubIntegration: ServiceIntegration {
         return PageLinks.lastPage(in: http.value(forHTTPHeaderField: "Link")) ?? page.count
     }
 
-    private func actionsRuns(path: String, headers: [String: String]) async -> [ServiceMetric] {
-        guard let url = URL(string: "\(apiBase)/repos/\(path)/actions/runs?per_page=10"),
+    /// Only of the main branch: a failed try on another one says nothing about the project.
+    private func actionsRuns(path: String, branch: String?, headers: [String: String]) async -> [ServiceMetric] {
+        let filter = branch.map { "&branch=" + FormBody.escape($0) } ?? ""
+        guard let url = URL(string: "\(apiBase)/repos/\(path)/actions/runs?per_page=30\(filter)"),
               let json = try? await fetchJSON(url: url, headers: headers) as? [String: Any],
               let runs = json["workflow_runs"] as? [[String: Any]], !runs.isEmpty
         else { return [] }
 
         var metrics: [ServiceMetric] = []
-        var seen = Set<String>()
-        for run in runs {
-            guard let name = run["name"] as? String, !seen.contains(name) else { continue }
-            seen.insert(name)
+        for run in countedRuns(runs) {
+            guard let name = run["name"] as? String else { continue }
             let conclusion = run["conclusion"] as? String
             let status = run["status"] as? String
             let (icon, color, label) = actionsDisplay(status: status, conclusion: conclusion)

@@ -1,0 +1,485 @@
+import Foundation
+
+// What the answers of some services mean, without any UI, so that `swift test` can check it.
+
+/// How many certificates of Nginx Proxy Manager end soon.
+struct CertificateExpiry: Equatable {
+    let soon: Int
+    /// Certificates whose date cannot be read. They must not count as fine.
+    let unreadable: Int
+
+    init(dates: [String?], now: Date = Date()) {
+        let read = dates.map { $0.flatMap(Self.date) }
+        soon = read.compactMap { $0 }.filter { $0.timeIntervalSince(now) < 30 * 86400 }.count
+        unreadable = read.filter { $0 == nil }.count
+    }
+
+    var text: String {
+        if soon == 0, unreadable > 0 { return "Unknown" }
+        return "\(soon) cert\(soon == 1 ? "" : "s")"
+    }
+
+    /// Nginx Proxy Manager sends "2025-10-28T04:17:54.000Z", older versions "2025-10-28 04:17:54".
+    static func date(_ text: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        if let date = formatter.date(from: text) { return date }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: text) { return date }
+        formatter.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime, .withSpaceBetweenDateAndTime]
+        return formatter.date(from: text)
+    }
+}
+
+/// The internet connection of an OpenWrt router, from `network.interface dump`.
+struct OpenWrtWAN: Equatable {
+    enum State: Equatable {
+        case connected
+        /// IPv6 works and IPv4 does not.
+        case onlyIPv6
+        case disconnected
+    }
+
+    let state: State
+    let address: String?
+
+    /// nil when the device has no WAN interface, such as an access point.
+    init?(interfaces: [[String: Any]]) {
+        func name(_ interface: [String: Any]) -> String { (interface["interface"] as? String)?.lowercased() ?? "" }
+        func isUp(_ interface: [String: Any]) -> Bool { interface["up"] as? Bool == true }
+
+        var wans = interfaces.filter { name($0).contains("wan") }
+        if wans.isEmpty {
+            // Another name: the one with the route to the internet. On an access point that is "lan".
+            wans = interfaces.filter { interface in
+                !name(interface).hasPrefix("lan") && (interface["route"] as? [[String: Any]] ?? []).contains {
+                    $0["target"] as? String == "0.0.0.0" && $0["mask"] as? Int == 0
+                }
+            }
+        }
+        guard !wans.isEmpty else { return nil }
+
+        // "wan6" has the IPv6 connection beside "wan". Without IPv6 from the provider it is always down.
+        let ipv4 = wans.filter { !name($0).hasSuffix("6") }
+        if let up = (ipv4.isEmpty ? wans : ipv4).first(where: isUp) {
+            state = .connected
+            address = (up["ipv4-address"] as? [[String: Any]])?.first?["address"] as? String
+        } else {
+            state = wans.contains(where: isUp) ? .onlyIPv6 : .disconnected
+            address = nil
+        }
+    }
+}
+
+/// Counts torrents by the states of qBittorrent's web API.
+struct TorrentCounts: Equatable {
+    private(set) var total = 0, downloading = 0, seeding = 0, errors = 0
+
+    /// Stopped and queued torrents only count in the total.
+    init(states: [String?]) {
+        total = states.count
+        for state in states {
+            switch state {
+            case "downloading", "stalledDL", "forcedDL", "metaDL", "forcedMetaDL", "checkingDL", "allocating":
+                downloading += 1
+            case "uploading", "stalledUP", "forcedUP", "checkingUP":
+                seeding += 1
+            case "error", "missingFiles":
+                errors += 1
+            default:
+                break
+            }
+        }
+    }
+}
+
+/// Reads the answer of Vaultwarden's admin login.
+enum VaultwardenLogin: Equatable {
+    /// `cookie` is "NAME=value".
+    case accepted(cookie: String)
+    case refused
+    /// It allows three logins, then one every five minutes.
+    case tooMany
+    /// No admin page: turned off, or blocked by a proxy.
+    case notAvailable
+
+    init(statusCode: Int, setCookie: String?) {
+        if let cookie = SetCookie.first(in: setCookie, where: { $0 == "VW_ADMIN" }) {
+            self = .accepted(cookie: cookie)
+        } else {
+            switch statusCode {
+            case 401: self = .refused
+            case 429: self = .tooMany
+            default:  self = .notAvailable
+            }
+        }
+    }
+}
+
+/// What to show about a Proxmox cluster, from `cluster/resources`.
+struct ProxmoxCluster: Equatable {
+    /// `name` is the node or storage it is about.
+    struct Peak: Equatable {
+        let percent: Int
+        let name: String
+    }
+
+    let onlineNodes: [String]
+    let offlineNodes: [String]
+    /// Virtual machines and containers, without templates.
+    let guests: Int
+    let runningGuests: Int
+    /// Of the busiest node and the fullest storage. nil when the account may not see it.
+    let cpu: Peak?
+    let memory: Peak?
+    let storage: Peak?
+
+    init(resources: [[String: Any]]) {
+        func number(_ item: [String: Any], _ key: String) -> Double? { (item[key] as? NSNumber)?.doubleValue }
+        func items(_ types: String...) -> [[String: Any]] {
+            resources.filter { types.contains($0["type"] as? String ?? "") }
+        }
+        func peak(_ items: [[String: Any]], name: String, _ share: ([String: Any]) -> Double?) -> Peak? {
+            items.compactMap { item in
+                share(item).map { Peak(percent: Int($0 * 100), name: item[name] as? String ?? "") }
+            }.max { $0.percent < $1.percent }
+        }
+        func used(_ part: String, of whole: String) -> ([String: Any]) -> Double? {
+            { item in
+                guard let part = number(item, part), let whole = number(item, whole), whole > 0 else { return nil }
+                return part / whole
+            }
+        }
+
+        let nodes = items("node")
+        let online = nodes.filter { $0["status"] as? String == "online" }
+        onlineNodes = online.compactMap { $0["node"] as? String }.sorted()
+        offlineNodes = nodes.filter { $0["status"] as? String != "online" }.compactMap { $0["node"] as? String }.sorted()
+
+        let machines = items("qemu", "lxc").filter { number($0, "template") != 1 }
+        guests = machines.count
+        runningGuests = machines.filter { $0["status"] as? String == "running" }.count
+
+        cpu = peak(online, name: "node") { number($0, "cpu") }
+        memory = peak(online, name: "node", used("mem", of: "maxmem"))
+        storage = peak(items("storage"), name: "storage", used("disk", of: "maxdisk"))
+    }
+
+    /// The number of failed backups in a list of finished tasks.
+    static func failedBackups(_ tasks: [[String: Any]]) -> Int {
+        tasks.filter { task in
+            guard task["type"] as? String == "vzdump", let status = task["status"] as? String else { return false }
+            return status != "OK" && !status.hasPrefix("WARNINGS")
+        }.count
+    }
+}
+
+/// What Sonarr and Radarr say about themselves, from `health`.
+struct ArrHealth: Equatable {
+    let messages: [String]
+    let hasError: Bool
+
+    init(_ items: [[String: Any]]) {
+        // A new version is no problem.
+        let problems = items.filter {
+            ["warning", "error"].contains($0["type"] as? String ?? "") && $0["source"] as? String != "UpdateCheck"
+        }
+        let errors = problems.filter { $0["type"] as? String == "error" }
+        let others = problems.filter { $0["type"] as? String != "error" }
+        messages = (errors + others).map { $0["message"] as? String ?? "Unknown problem" }
+        hasError = !errors.isEmpty
+    }
+
+    /// The number comes first: alert rules read it.
+    var text: String {
+        guard let first = messages.first else { return "0" }
+        return "\(messages.count): \(first)" + (messages.count > 1 ? " +\(messages.count - 1)" : "")
+    }
+}
+
+/// Films that Radarr looks for and does not have. Those that are not out yet do not count.
+func missingMovies(_ movies: [[String: Any]]) -> Int {
+    movies.filter {
+        $0["monitored"] as? Bool == true && $0["hasFile"] as? Bool == false && $0["isAvailable"] as? Bool != false
+    }.count
+}
+
+/// The folder for films or series with the least free space, from `rootfolder`.
+struct ArrFreeSpace: Equatable {
+    let bytes: Int64
+    /// nil when there is only one folder.
+    let path: String?
+
+    init?(rootFolders: [[String: Any]]) {
+        let folders = rootFolders.compactMap { folder in
+            (folder["freeSpace"] as? NSNumber).map { (bytes: $0.int64Value, path: folder["path"] as? String) }
+        }
+        guard let least = folders.min(by: { $0.bytes < $1.bytes }) else { return nil }
+        bytes = least.bytes
+        path = folders.count > 1 ? least.path : nil
+    }
+}
+
+/// Whether AdGuard Home protects, from `control/status`.
+enum AdGuardProtection: Equatable {
+    case on, off
+    /// Turned off for a while; it goes on by itself.
+    case paused(minutes: Int)
+    /// The DNS server itself does not run.
+    case notRunning
+
+    init?(_ status: [String: Any]) {
+        guard let isOn = status["protection_enabled"] as? Bool else { return nil }
+        let left = (status["protection_disabled_duration"] as? NSNumber)?.doubleValue ?? 0   // milliseconds
+        if status["running"] as? Bool == false { self = .notRunning }
+        else if isOn { self = .on }
+        else { self = left > 0 ? .paused(minutes: Int((left / 60_000).rounded(.up))) : .off }
+    }
+}
+
+/// Whether Portainer has lost an environment.
+func isPortainerEnvironmentDown(_ environment: [String: Any]) -> Bool {
+    // Edge agents (4 on Docker, 7 on Kubernetes) call in themselves, so only their heartbeat counts.
+    if let type = environment["Type"] as? Int, [4, 7].contains(type) { return environment["Heartbeat"] as? Bool == false }
+    return environment["Status"] as? Int == 2
+}
+
+/// The disk that is the fullest, from the `fs` list of Glances.
+struct FullestDisk: Equatable {
+    let percent: Double
+    let path: String
+
+    /// nil with fewer than two disks: "Disk" shows the only one.
+    init?(_ list: [[String: Any]]) {
+        var disks: [String: FullestDisk] = [:]
+        for item in list {
+            guard let path = item["mnt_point"] as? String, let percent = (item["percent"] as? NSNumber)?.doubleValue,
+                  // Read-only images are always full.
+                  !["squashfs", "iso9660", "erofs"].contains(item["fs_type"] as? String ?? "") else { continue }
+            // In a container one disk is there several times, such as for /etc/hosts.
+            let device = item["device_name"] as? String ?? path
+            if let known = disks[device], known.path.count <= path.count { continue }
+            disks[device] = FullestDisk(percent: percent, path: path)
+        }
+        guard disks.count > 1, let fullest = disks.values.max(by: { ($0.percent, $1.path) < ($1.percent, $0.path) }) else { return nil }
+        self = fullest
+    }
+
+    private init(percent: Double, path: String) {
+        self.percent = percent
+        self.path = path
+    }
+}
+
+/// Memory in use on an OpenWrt router. The cache is given back when needed, so it is not in use.
+func openWrtUsedMemory(_ memory: [String: Int]) -> Int? {
+    guard let total = memory["total"], let free = memory["free"], total > 0 else { return nil }
+    let available = memory["available"] ?? free + (memory["buffered"] ?? 0) + (memory["cached"] ?? 0)
+    return max(0, total - available)
+}
+
+/// The answer of an OpenWrt `ubus` call.
+enum UbusAnswer {
+    case data([String: Any])
+    /// The session has ended, or the account may not use this part.
+    case denied
+    case unexpected
+
+    init(_ body: Data) {
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let result = json?["result"] as? [Any] ?? []
+        if let code = (json?["error"] as? [String: Any])?["code"] as? Int {
+            self = [-32001, -32002].contains(code) ? .denied : .unexpected
+        } else if result.first as? Int == 6 {
+            self = .denied
+        } else if result.count >= 2, result[0] as? Int == 0, let data = result[1] as? [String: Any] {
+            self = .data(data)
+        } else {
+            self = .unexpected
+        }
+    }
+}
+
+/// The last run of each workflow that counts for the state of the project: those of pull requests do not.
+func countedRuns(_ runs: [[String: Any]]) -> [[String: Any]] {
+    var seen = Set<String>()
+    return runs.filter { run in
+        guard let name = run["name"] as? String, run["event"] as? String != "pull_request" else { return false }
+        return seen.insert(name).inserted
+    }
+}
+
+/// Reads the answers of Pi-hole 6 about a login.
+enum PiholeLogin: Equatable {
+    /// `sid` is nil when this Pi-hole has no password.
+    case accepted(sid: String?)
+    case refused
+    /// Two-factor login is on. An app password works without the code.
+    case secondStepNeeded
+    /// Too many logins, or too many sessions that are still open.
+    case tooMany
+    /// No answer of version 6. Version 5 does not know `/api/auth`.
+    case otherVersion
+
+    init(statusCode: Int, body: Data) {
+        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let session = json?["session"] as? [String: Any]
+        let error = (json?["error"] as? [String: Any])?["key"] as? String
+        if statusCode == 200, session?["valid"] as? Bool == true {
+            self = .accepted(sid: (session?["sid"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+        } else if session != nil {
+            self = .refused
+        } else if error != nil {
+            switch statusCode {
+            case 429: self = .tooMany
+            // The code is missing: the password was right.
+            case 400: self = .secondStepNeeded
+            default:  self = .refused
+            }
+        } else {
+            self = .otherVersion
+        }
+    }
+}
+
+/// What to show about a Pi-hole, from version 5 or 6.
+struct PiholeSummary: Equatable {
+    enum Blocking: Equatable {
+        case on, off
+        /// Turned off for a while; it goes on by itself.
+        case paused(minutes: Int)
+    }
+
+    var blocked: Int?
+    var percent: Double?
+    var queries: Int?
+    var clients: Int?
+    var domains: Int?
+    var gravityUpdated: Date?
+    var blocking: Blocking?
+
+    /// `api.php?summaryRaw`. nil when it is not that answer: without the token it is an empty list.
+    init?(version5 json: Any) {
+        guard let json = json as? [String: Any], json["dns_queries_today"] != nil || json["status"] != nil else { return nil }
+        blocked = Self.number(json["ads_blocked_today"])?.intValue
+        percent = Self.number(json["ads_percentage_today"])?.doubleValue
+        queries = Self.number(json["dns_queries_today"])?.intValue
+        clients = Self.number(json["unique_clients"])?.intValue
+        domains = Self.number(json["domains_being_blocked"])?.intValue
+        gravityUpdated = Self.date((json["gravity_last_updated"] as? [String: Any])?["absolute"])
+        blocking = (json["status"] as? String).map { $0 == "enabled" ? .on : .off }
+    }
+
+    /// `stats/summary` and `dns/blocking`.
+    init?(version6 json: Any, blocking status: [String: Any]?) {
+        guard let json = json as? [String: Any], let queries = json["queries"] as? [String: Any] else { return nil }
+        let gravity = json["gravity"] as? [String: Any]
+        blocked = Self.number(queries["blocked"])?.intValue
+        percent = Self.number(queries["percent_blocked"])?.doubleValue
+        self.queries = Self.number(queries["total"])?.intValue
+        clients = Self.number((json["clients"] as? [String: Any])?["active"])?.intValue
+        domains = Self.number(gravity?["domains_being_blocked"])?.intValue
+        gravityUpdated = Self.date(gravity?["last_update"])
+        switch status?["blocking"] as? String {
+        case "enabled":
+            blocking = .on
+        case "disabled", "failed":
+            let seconds = Self.number(status?["timer"])?.doubleValue ?? 0
+            blocking = seconds > 0 ? .paused(minutes: Int((seconds / 60).rounded(.up))) : .off
+        default:
+            blocking = nil
+        }
+    }
+
+    private static func number(_ value: Any?) -> NSNumber? { value as? NSNumber }
+
+    /// 0 means unknown.
+    private static func date(_ value: Any?) -> Date? {
+        guard let seconds = number(value)?.doubleValue, seconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: seconds)
+    }
+}
+
+/// One message of a JSON-RPC 2.0 connection, as TrueNAS uses.
+enum JSONRPCReply {
+    case result(Any)
+    case failed(code: Int)
+    /// Not the answer to this call, such as a notification.
+    case other
+
+    static let unknownMethod = -32601
+
+    init(_ body: Data, id: Int) {
+        guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], json["id"] as? Int == id else {
+            self = .other
+            return
+        }
+        if let error = json["error"] as? [String: Any] {
+            self = .failed(code: error["code"] as? Int ?? 0)
+        } else {
+            self = .result(json["result"] ?? NSNull())
+        }
+    }
+}
+
+/// How to talk to a TrueNAS server.
+enum TrueNASAPI: Equatable {
+    /// Up to 25.10. Gives a warning there from 25.04 on.
+    case rest
+    /// From 25.04 on, and the only one from 26 on.
+    case webSocket
+    /// Only the WebSocket is left, and TrueNAS revokes a key for good when it arrives there over HTTP.
+    case needsHTTPS
+
+    /// `versions` is the answer of `/api/versions`, such as ["v25.04.0", "v25.10.0"]. Older ones do not know it.
+    init(versions: Any?, isHTTPS: Bool) {
+        guard let versions = versions as? [String], !versions.isEmpty else { self = .rest; return }
+        if isHTTPS { self = .webSocket; return }
+        let newest = versions.compactMap { Int($0.drop { !$0.isNumber }.prefix { $0.isNumber }) }.max() ?? 0
+        self = newest >= 26 ? .needsHTTPS : .rest
+    }
+}
+
+/// What to show about the pools of TrueNAS.
+struct TrueNASPools: Equatable {
+    let total: Int
+    let healthy: Int
+    /// The fullest one. nil when no pool tells its size.
+    let fullest: (percent: Int, name: String)?
+
+    init(_ pools: [[String: Any]]) {
+        total = pools.count
+        healthy = pools.filter { $0["healthy"] as? Bool == true }.count
+        fullest = pools.compactMap { pool -> (percent: Int, name: String)? in
+            guard let size = (pool["size"] as? NSNumber)?.doubleValue, size > 0,
+                  let used = (pool["allocated"] as? NSNumber)?.doubleValue else { return nil }
+            return (Int(used / size * 100), pool["name"] as? String ?? "")
+        }.max { $0.percent < $1.percent }
+    }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.total == b.total && a.healthy == b.healthy && a.fullest?.percent == b.fullest?.percent && a.fullest?.name == b.fullest?.name
+    }
+}
+
+/// The alerts of TrueNAS that nobody has dismissed.
+struct TrueNASAlerts: Equatable {
+    let critical: Int
+    let errors: Int
+    let warnings: Int
+
+    init(_ alerts: [[String: Any]]) {
+        let levels = alerts.filter { $0["dismissed"] as? Bool != true }.map { $0["level"] as? String ?? "" }
+        critical = levels.filter { ["CRITICAL", "ALERT", "EMERGENCY"].contains($0) }.count
+        errors = levels.filter { $0 == "ERROR" }.count
+        warnings = levels.filter { $0 == "WARNING" }.count
+    }
+}
+
+/// The version of an update for TrueNAS, or nil when there is none.
+/// `status` is the answer of `update.status` (25.10 and newer) or `update.check_available` (before).
+func trueNASUpdate(_ status: [String: Any]) -> String? {
+    if let new = (status["status"] as? [String: Any])?["new_version"] as? [String: Any] {
+        return new["version"] as? String ?? "Available"
+    }
+    return status["status"] as? String == "AVAILABLE" ? status["version"] as? String ?? "Available" : nil
+}

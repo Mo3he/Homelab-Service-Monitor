@@ -37,8 +37,8 @@ struct GlancesIntegration: ServiceIntegration {
             ))
         }
 
-        if let disks = try? await fs as? [[String: Any]],
-           let root = disks.first(where: { ($0["mnt_point"] as? String) == "/" }) ?? disks.first,
+        let disks = (try? await fs as? [[String: Any]]) ?? []
+        if let root = disks.first(where: { ($0["mnt_point"] as? String) == "/" }) ?? disks.first,
            let pct = root["percent"] as? Double {
             let used  = (root["used"]  as? Int).map { formatBytes($0) } ?? ""
             let size  = (root["size"]  as? Int).map { formatBytes($0) } ?? ""
@@ -47,6 +47,15 @@ struct GlancesIntegration: ServiceIntegration {
                 value: size.isEmpty ? String(format: "%.1f%%", pct) : "\(used) / \(size)",
                 icon: "internaldrive",
                 color: gaugeColor(pct, warn: 80, crit: 95)
+            ))
+        }
+        if let fullest = FullestDisk(disks) {
+            metrics.append(ServiceMetric(
+                label: "Fullest disk",
+                value: String(format: "%.0f%% ", fullest.percent) + fullest.path,
+                icon: "internaldrive",
+                color: gaugeColor(fullest.percent, warn: 80, crit: 95),
+                isAlert: fullest.percent >= 95
             ))
         }
 

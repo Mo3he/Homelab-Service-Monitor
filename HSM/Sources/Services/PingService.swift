@@ -91,9 +91,9 @@ actor PingService {
         let (_, headResponse) = try await sessions.data(for: request)
         let headCode = (headResponse as? HTTPURLResponse)?.statusCode
 
-        // Some servers (e.g. Home Assistant) reject HEAD with 405 — retry with GET, but
+        // Some servers do not know HEAD — retry with GET, but
         // cap the total wall-clock budget for the whole HEAD+GET pair at `totalBudget`.
-        if headCode == 405 {
+        if CheckRule.needsGet(afterHead: headCode) {
             let elapsed = Date().timeIntervalSince(start)
             let remaining = totalBudget - elapsed
             guard remaining > 0.1 else {

@@ -19,6 +19,12 @@ struct AdGuardIntegration: ServiceIntegration {
 
         var metrics: [ServiceMetric] = []
 
+        if let statusURL = URL(string: "\(base)/control/status"),
+           let status = try? await fetchJSON(url: statusURL, headers: headers) as? [String: Any],
+           let protection = AdGuardProtection(status) {
+            metrics.append(protectionMetric(protection))
+        }
+
         if let total = d["num_dns_queries"] as? Int {
             metrics.append(ServiceMetric(
                 label: "Queries today",
@@ -52,6 +58,19 @@ struct AdGuardIntegration: ServiceIntegration {
         }
 
         return metrics
+    }
+
+    private func protectionMetric(_ protection: AdGuardProtection) -> ServiceMetric {
+        switch protection {
+        case .on:
+            return ServiceMetric(label: "Protection", value: "On", icon: "checkmark.shield.fill", color: .green)
+        case .paused(let minutes):
+            return ServiceMetric(label: "Protection", value: "Off for \(minutes) min", icon: "shield.slash.fill", color: .orange)
+        case .off:
+            return ServiceMetric(label: "Protection", value: "Off", icon: "shield.slash.fill", color: .red, isAlert: true)
+        case .notRunning:
+            return ServiceMetric(label: "Protection", value: "DNS server not running", icon: "xmark.circle.fill", color: .red, isAlert: true)
+        }
     }
 
     private func formatCount(_ n: Int) -> String {

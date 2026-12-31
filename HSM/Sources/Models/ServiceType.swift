@@ -143,7 +143,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .plex:          return "X-Plex-Token"
         case .sonarr, .radarr, .prowlarr, .overseerr: return "API Key"
         case .truenas:       return "API Key"
-        case .pihole:        return "API Token"
+        case .pihole:        return "Password or API Token"
         case .vaultwarden:   return "Admin Token"
         case .immich:        return "API Key"
         case .paperless:     return "API Token"
@@ -176,9 +176,9 @@ enum ServiceType: String, Codable, CaseIterable {
         case .radarr:        return "Settings → General → API Key"
         case .prowlarr:      return "Settings → General → API Key"
         case .overseerr:     return "Settings → General → API Key"
-        case .truenas:       return "Credentials → API Keys → Add"
-        case .pihole:        return "Settings → API → Show API token"
-        case .vaultwarden:   return "Admin panel token set during server setup."
+        case .truenas:       return "Credentials → API Keys → Add. Use HTTPS: TrueNAS 26 needs it."
+        case .pihole:        return "Pi-hole 6: the password of the web page. With two-factor login: an app password from Settings → Web interface / API. Pi-hole 5: Settings → API → Show API token."
+        case .vaultwarden:   return "Admin panel token set during server setup. If the server stores it as a hash ($argon2...), enter the password it was made from."
         case .immich:        return "User Settings → API Keys → New API Key"
         case .uptimeKuma:    return "Settings → API Keys → Add API Key. You see all your monitors here, and can set an alert for each one."
         case .paperless:     return "Settings → API → Generate Token"
@@ -215,7 +215,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .openWrt:       return "Default username is root."
         case .nginxProxyMgr: return "Use your Nginx Proxy Manager login email and password."
         case .proxmox:       return "Use your Proxmox username (e.g. root@pam) and password."
-        case .unifi:         return "Use your Unifi Controller login credentials."
+        case .unifi:         return "Use a local UniFi account without two-factor login. Usual ports: 443 for a UniFi console such as the Dream Machine, 11443 for UniFi OS Server, 8443 for the classic controller."
         case .axisCameraStation: return "Use an AXIS Camera Station user account. The user must have permission to view server/system status (Configuration → Security → User permissions in the ACS client)."
         case .nextcloud:     return "Use your Nextcloud username and an app password (Settings → Security → Devices & sessions)."
         case .ugreenNas:     return "Use your UGOS Pro login credentials. If 2FA is enabled, open your authenticator app and enter the current 6-digit code. It is only needed once - after that HSM logs in with just your username and password."
@@ -280,7 +280,7 @@ enum ServiceType: String, Codable, CaseIterable {
         case .prowlarr:      return 9696
         case .overseerr:     return 5055
         case .proxmox:       return 8006
-        case .truenas:       return 80
+        case .truenas:       return 443
         case .traefik:       return 8080
         case .unifi:         return 8443
         case .pihole:        return 80
@@ -303,7 +303,7 @@ enum ServiceType: String, Codable, CaseIterable {
     var defaultScheme: ServiceScheme {
         switch self {
         case .github, .nextcloud: return .https
-        case .proxmox, .unifi:    return .https
+        case .proxmox, .unifi, .truenas: return .https
         case .ugreenNas:          return .https
         case .axisCameraStation:  return .https
         default:                  return .http

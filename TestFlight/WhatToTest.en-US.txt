@@ -1,0 +1,14 @@
+Many services were changed in this version. Please check the ones you use:
+
+- Does the service still connect, also after an hour? Press Test Connection once too.
+- Do the numbers match the service's own page?
+
+Most needed, because the connection is new:
+- Proxmox: nodes, storage, failed backups. It should no longer show HTTP 501.
+- Pi-hole 6: use the password of the web page, or an app password with two-factor login.
+- TrueNAS 25.04 and newer: use HTTPS. TrueNAS 26 revokes a key that arrives over plain HTTP.
+- UniFi: use a local account without two-factor login. Dream Machine and other consoles: port 443. UniFi OS Server: port 11443. Classic controller: port 8443.
+
+Also changed: Nginx Proxy Manager, OpenWrt, qBittorrent, Vaultwarden, Home Assistant, Sonarr, Radarr, AdGuard Home, Portainer, Glances and GitHub.
+
+If something is wrong, please send the name and version of the service and what the app shows. Never send a password or key.
