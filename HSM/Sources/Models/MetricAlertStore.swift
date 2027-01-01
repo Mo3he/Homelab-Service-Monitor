@@ -60,6 +60,12 @@ final class MetricAlertStore: ObservableObject {
     // "serviceID:label" -> last "breached" state (for whenAlert and threshold dedup)
     private var lastAlertState: [String: Bool] = [:]
 
+    /// Gives rules for values that were renamed their new name.
+    private static func current(_ rules: [String: Rule]) -> [String: Rule] {
+        Dictionary(rules.sorted { $0.key < $1.key }.map { (GlancesTemperatures.currentRuleKey($0.key), $0.value) },
+                   uniquingKeysWith: { first, _ in first })
+    }
+
     private func ruleKey(_ serviceID: UUID, _ label: String) -> String {
         "\(serviceID.uuidString):\(label)"
     }
@@ -197,11 +203,11 @@ final class MetricAlertStore: ObservableObject {
             // rule — it's the one this device's user actually tuned; `remote` here is just
             // whatever happened to reach iCloud first from another device, which is not a
             // meaningful signal of "more recent" (there is no per-rule timestamp).
-            rules = rules.merging(decoded) { local, _ in local }
+            rules = rules.merging(Self.current(decoded)) { local, _ in local }
             save()
             return
         }
-        rules = decoded
+        rules = Self.current(decoded)
         try? data.write(to: Self.rulesFileURL, options: .atomic)
         UserDefaults.standard.set(remoteTs, forKey: localRulesTsKey)
         // Drop dedup state for rules that no longer exist so it can't grow unbounded.
@@ -240,7 +246,7 @@ final class MetricAlertStore: ObservableObject {
         // Try new format first
         if let data = try? Data(contentsOf: Self.rulesFileURL),
            let decoded = try? JSONDecoder().decode([String: Rule].self, from: data) {
-            rules = decoded
+            rules = Self.current(decoded)
         } else if let data = UserDefaults.standard.data(forKey: legacyRulesKey),
                   let legacy = try? JSONDecoder().decode([String: String].self, from: data) {
             // Migrate old Condition strings to new Rule format

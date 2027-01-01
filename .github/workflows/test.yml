@@ -11,8 +11,7 @@ permissions:
 
 jobs:
   rules:
-    runs-on: ubuntu-latest
-    container: swift:6.1
+    runs-on: macos-26   # the colors of values need SwiftUI, which Linux does not have
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

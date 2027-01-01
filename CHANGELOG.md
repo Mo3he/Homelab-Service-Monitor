@@ -12,13 +12,26 @@ All notable changes to Homelab Service Monitor are documented here.
 - TrueNAS: fullest pool and alerts below critical.
 - Proxmox: nodes offline, fullest storage and failed backups in the last 24 hours.
 - Problems that Sonarr and Radarr report, AdGuard Home protection, Portainer environments that are down, the fullest disk in Glances, and qBittorrent torrents with errors.
+- Names instead of only numbers: updates and low batteries in Home Assistant, stopped and unhealthy containers in Portainer, and the next certificate that expires in Nginx Proxy Manager.
+- UGREEN NAS: processor and memory in use (also in GB), and how full each volume is.
+- Glances: hottest sensor, warnings, containers and uptime.
+- Your own limits for the color of a value: tap the value, then Colors, and choose from where it is yellow, orange or red.
+- What's New: shown once after an update, and always in Settings.
+- Settings, Service list: the values in each row in your order, or problems first.
+- Colors can also be off for a value. It then has no color and never counts as a problem.
+- The page of a service shows all names, such as every low battery. For long lists such as "9: Door, Lock +7", tap the value.
+- Glances: every disk, not only the main one.
 ### Changed
+- The response time turns orange from 500 ms instead of 100 ms, or from the limit you set for the service.
+- Glances: the hottest part of the processor instead of three cores. An alert on one core now watches that value.
 - Proxmox: stopped virtual machines are no longer shown as a problem, and templates are not counted.
 - Home Assistant: unavailable entities are only a number, without a warning color.
 - Sonarr and Radarr: free space is that of the folder with the least space, not of all disks added up. Radarr does not count films that are not out yet as missing.
 - GitHub: only the workflow runs of the default branch count, and a few open issues are no longer orange.
 - UniFi, Proxmox, OpenWrt, qBittorrent, Pi-hole 6 and Vaultwarden keep their login instead of logging in at every check.
 ### Fixed
+- iCloud sync: the order of groups and values, hidden values and notification schedules did not reach a new device, which even deleted them in iCloud. Update the app on all your devices.
+- iCloud sync: deleted services came back, because a device with an old list overwrote the newer one in iCloud. Update the app on all your devices.
 - UniFi OS (consoles such as the Dream Machine, and UniFi OS Server): the login was refused.
 - Proxmox showed HTTP 501.
 - Nginx Proxy Manager: certificates that expire soon were never counted.
@@ -26,6 +39,8 @@ All notable changes to Homelab Service Monitor are documented here.
 - qBittorrent: wrong numbers of downloading and seeding torrents.
 - Vaultwarden: the admin token had no effect.
 - TrueNAS: the uptime was missing.
+- Glances: network traffic was always 0.
+- Home Assistant: "Switchs" and "Binary_Sensors" are now "Switches" and "Binary sensors". Your alerts, order and hidden values stay.
 
 ## [1.2.0]
 ### Added

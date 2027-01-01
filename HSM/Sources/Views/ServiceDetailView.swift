@@ -210,7 +210,7 @@ struct ServiceDetailContent: View {
                 .foregroundStyle(.white, hide ? .red : .green)
         }
         .buttonStyle(.smallTarget)
-        .accessibilityLabel(hide ? "Hide \(metric.label)" : "Show \(metric.label)")
+        .accessibilityLabel(hide ? "Hide \(metric.title)" : "Show \(metric.title)")
     }
 
     private func metricRow(_ metric: ServiceMetric) -> some View {
@@ -219,8 +219,8 @@ struct ServiceDetailContent: View {
                 .foregroundStyle(metric.color)
                 .frame(width: 24)
                 .accessibilityHidden(true)
-            Text(metric.label)
-                .foregroundStyle(metric.isAlert ? metric.color : .primary)
+            Text(metric.title)
+                .foregroundStyle(metric.alertTextColor ?? .primary)
             if vm.hasMetricAlert(serviceID: serviceID, label: metric.label) {
                 Image(systemName: "bell.fill")
                     .font(.caption)
@@ -228,10 +228,10 @@ struct ServiceDetailContent: View {
                     .accessibilityLabel("Alert set")
             }
             Spacer(minLength: 8)
-            Text(metric.value)
+            Text(metric.longValue)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
-                .foregroundStyle(metric.isAlert ? metric.color : .secondary)
+                .foregroundStyle(metric.alertTextColor ?? .secondary)
         }
         .accessibilityElement(children: .combine)
     }

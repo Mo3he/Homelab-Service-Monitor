@@ -370,3 +370,13 @@ enum ServiceScheme: String, Codable, CaseIterable {
     var label: String { rawValue.uppercased() }
     var isHTTP: Bool { self == .http || self == .https }
 }
+
+/// The name of a value as it is shown. The label itself stays as it was: alert rules, the order and hidden values
+/// are stored by it, also in iCloud. In this file because the widget uses it too.
+func metricTitle(_ label: String) -> String {
+    switch label {
+    case "Switchs":        return "Switches"
+    case "Binary_Sensors": return "Binary sensors"
+    default:               return label
+    }
+}

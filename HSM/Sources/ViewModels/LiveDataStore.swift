@@ -125,6 +125,16 @@ final class LiveDataStore: ObservableObject {
         saveMetrics()
     }
 
+    /// Shows new colour rules at once. The next check brings back the app's own colour where a rule was removed.
+    func recolor() {
+        let rules = MetricColorRules.load()
+        for (id, own) in rules {
+            guard let id = UUID(uuidString: id), let list = metrics[id] else { continue }
+            metrics[id] = list.map { $0.applying(own[$0.label]) }
+        }
+        saveMetrics()
+    }
+
     /// Shows the results of a check in one publish cycle each. Leaves out a service that was
     /// removed, or checked again on its own, while the check was running.
     func apply(_ outcomes: [UUID: ServiceChecker.Outcome]) {
@@ -184,6 +194,8 @@ final class LiveDataStore: ObservableObject {
         var icon: String
         var colorName: String
         var isAlert: Bool
+        /// Missing in files of older versions.
+        var names: [String]?
 
         init(from metric: ServiceMetric) {
             self.label = metric.label
@@ -191,11 +203,12 @@ final class LiveDataStore: ObservableObject {
             self.icon = metric.icon
             self.colorName = PersistedMetric.colorToName(metric.color)
             self.isAlert = metric.isAlert
+            self.names = metric.names.isEmpty ? nil : metric.names
         }
 
         func toServiceMetric() -> ServiceMetric {
             ServiceMetric(label: label, value: value, icon: icon,
-                          color: PersistedMetric.nameToColor(colorName), isAlert: isAlert)
+                          color: PersistedMetric.nameToColor(colorName), isAlert: isAlert, names: names ?? [])
         }
 
         private static func colorToName(_ color: Color) -> String {

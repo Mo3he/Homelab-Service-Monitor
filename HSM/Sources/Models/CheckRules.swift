@@ -6,6 +6,13 @@ import Foundation
 /// Judges the result of a check.
 enum CheckRule {
     /// A refused login still shows that the service answers.
+    /// How to show a response time. One slow answer is normal, so this leaves room.
+    enum Speed { case normal, slow, verySlow }
+    static func speed(latencyMs: Double, slowAbove limit: Double?) -> Speed {
+        let slow = limit ?? 500
+        return latencyMs <= slow ? .normal : latencyMs <= max(slow, 1500) ? .slow : .verySlow
+    }
+
     static func status(httpStatusCode: Int?, latencyMs: Double, slowAbove limit: Double?) -> ServiceStatus {
         if let code = httpStatusCode, !(200..<400).contains(code), code != 401, code != 403 { return .degraded }
         if let limit, latencyMs > limit { return .degraded }

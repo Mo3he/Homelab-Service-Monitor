@@ -243,30 +243,35 @@ func isPortainerEnvironmentDown(_ environment: [String: Any]) -> Bool {
     return environment["Status"] as? Int == 2
 }
 
-/// The disk that is the fullest, from the `fs` list of Glances.
-struct FullestDisk: Equatable {
-    let percent: Double
+/// A disk that Glances knows, from `fs`.
+struct GlancesDisk: Equatable {
     let path: String
+    let percent: Double
+    let used: Int
+    let size: Int
+    /// "Disk" for the main one, as before there were others: alerts, order and hidden values use this name.
+    var label = "Disk"
 
-    /// nil with fewer than two disks: "Disk" shows the only one.
-    init?(_ list: [[String: Any]]) {
-        var disks: [String: FullestDisk] = [:]
-        for item in list {
+    /// Every disk once, the main one first.
+    static func list(_ items: [[String: Any]]) -> [GlancesDisk] {
+        var found: [String: GlancesDisk] = [:]
+        for item in items {
             guard let path = item["mnt_point"] as? String, let percent = (item["percent"] as? NSNumber)?.doubleValue,
                   // Read-only images are always full.
                   !["squashfs", "iso9660", "erofs"].contains(item["fs_type"] as? String ?? "") else { continue }
             // In a container one disk is there several times, such as for /etc/hosts.
             let device = item["device_name"] as? String ?? path
-            if let known = disks[device], known.path.count <= path.count { continue }
-            disks[device] = FullestDisk(percent: percent, path: path)
+            if let known = found[device], (known.path.count, known.path) <= (path.count, path) { continue }
+            found[device] = GlancesDisk(path: path, percent: percent, used: (item["used"] as? NSNumber)?.intValue ?? 0,
+                                        size: (item["size"] as? NSNumber)?.intValue ?? 0)
         }
-        guard disks.count > 1, let fullest = disks.values.max(by: { ($0.percent, $1.path) < ($1.percent, $0.path) }) else { return nil }
-        self = fullest
-    }
-
-    private init(percent: Double, path: String) {
-        self.percent = percent
-        self.path = path
+        var disks = found.values.sorted { $0.path < $1.path }
+        // The one with "/", otherwise the first that Glances names.
+        let first = items.first { $0["mnt_point"] as? String == "/" } ?? items.first
+        let main = first.flatMap { found[$0["device_name"] as? String ?? $0["mnt_point"] as? String ?? ""] }
+        if let main, let index = disks.firstIndex(of: main) { disks.insert(disks.remove(at: index), at: 0) }
+        for index in disks.indices.dropFirst() { disks[index].label = "Disk \(disks[index].path)" }
+        return disks
     }
 }
 
@@ -482,4 +487,191 @@ func trueNASUpdate(_ status: [String: Any]) -> String? {
         return new["version"] as? String ?? "Available"
     }
     return status["status"] as? String == "AVAILABLE" ? status["version"] as? String ?? "Available" : nil
+}
+
+/// The certificate of Nginx Proxy Manager that ends first.
+struct NextCertificate: Equatable {
+    /// 0 when it has already ended.
+    let days: Int
+    let name: String
+
+    /// nil when no date can be read.
+    init?(_ certificates: [[String: Any]], now: Date = Date()) {
+        let dated = certificates.compactMap { certificate -> (date: Date, name: String)? in
+            guard let date = (certificate["expires_on"] as? String).flatMap(CertificateExpiry.date) else { return nil }
+            let nice = certificate["nice_name"] as? String ?? ""
+            return (date, nice.isEmpty ? (certificate["domain_names"] as? [String])?.first ?? "Certificate" : nice)
+        }
+        guard let next = dated.min(by: { $0.date < $1.date }) else { return nil }
+        days = max(0, Int(next.date.timeIntervalSince(now) / 86400))
+        name = next.date <= now ? "\(next.name) (expired)" : next.name
+    }
+
+    /// The number comes first: alert rules read it.
+    var text: String { "\(days) day\(days == 1 ? "" : "s"): \(name)" }
+}
+
+/// The traffic of the interface to the network, from the `network` list of Glances. Bytes per second.
+struct GlancesNetwork: Equatable {
+    let received: Double
+    let sent: Double
+
+    init?(_ list: [[String: Any]]) {
+        func number(_ item: [String: Any], _ key: String) -> Double? { (item[key] as? NSNumber)?.doubleValue }
+        func name(_ item: [String: Any]) -> String { item["interface_name"] as? String ?? "" }
+        /// Version 4 calls it "gauge", version 3 "cumulative". Counted since the start, so the choice does not jump.
+        func total(_ item: [String: Any]) -> Double {
+            let version4 = (number(item, "bytes_recv_gauge") ?? 0) + (number(item, "bytes_sent_gauge") ?? 0)
+            return max(version4, number(item, "cumulative_cx") ?? 0)
+        }
+        // Those of containers, virtual machines and VPNs repeat traffic of the real one.
+        let inner = ["lo", "docker", "br-", "veth", "virbr", "vnet", "tap", "tun", "wg", "tailscale", "cni", "flannel", "cali", "podman"]
+        let outer = list.filter { item in !inner.contains { name(item).hasPrefix($0) } }
+        guard let item = (outer.isEmpty ? list.filter { !name($0).hasPrefix("lo") } : outer).max(by: { total($0) < total($1) }) else { return nil }
+
+        func rate(_ version4: String, _ version3: String) -> Double? {
+            if let rate = number(item, version4) { return rate }
+            // Version 3 gives the bytes since its last look.
+            guard let bytes = number(item, version3), let seconds = number(item, "time_since_update"), seconds > 0 else { return nil }
+            return bytes / seconds
+        }
+        guard let received = rate("bytes_recv_rate_per_sec", "rx"), let sent = rate("bytes_sent_rate_per_sec", "tx") else { return nil }
+        self.received = received
+        self.sent = sent
+    }
+}
+
+/// The hottest parts, from the `sensors` list of Glances.
+struct GlancesTemperatures: Equatable {
+    struct Reading: Equatable {
+        let name: String
+        let value: Double
+        let warning: Double
+        let critical: Double
+    }
+
+    /// The hottest core or the processor as a whole.
+    let cpu: Reading?
+    /// The hottest of all others, such as disks.
+    let other: Reading?
+
+    init(_ sensors: [[String: Any]]) {
+        /// Some sensors give 0 or 65261 as a limit.
+        func limit(_ value: Any?, else usual: Double) -> Double {
+            guard let number = (value as? NSNumber)?.doubleValue, (30..<200).contains(number) else { return usual }
+            return number
+        }
+        let readings = sensors.compactMap { sensor -> (isCPU: Bool, reading: Reading)? in
+            guard sensor["unit"] as? String == "C" || (sensor["type"] as? String ?? "").contains("temperature"),
+                  let name = sensor["label"] as? String,
+                  let value = (sensor["value"] as? NSNumber)?.doubleValue, value > 0, value < 200 else { return nil }
+            let lower = name.lowercased()
+            let isCPU = ["cpu", "core", "package", "tctl", "tdie"].contains { lower.contains($0) }
+            return (isCPU, isCPU ? Reading(name: name, value: value, warning: 70, critical: 85)
+                                 : Reading(name: name, value: value, warning: limit(sensor["warning"], else: 70),
+                                           critical: limit(sensor["critical"], else: 85)))
+        }
+        func hottest(_ isCPU: Bool) -> Reading? {
+            readings.filter { $0.isCPU == isCPU }.map(\.reading).max { $0.value < $1.value }
+        }
+        cpu = hottest(true)
+        other = hottest(false)
+    }
+
+    /// Up to build 9 three cores had their own value, such as "Core 0". A rule for one of them now belongs to
+    /// "CPU temp". `key` is "serviceID:label".
+    static func currentRuleKey(_ key: String) -> String {
+        key.replacingOccurrences(of: #":(Core|Package id) \d+$"#, with: ":CPU temp", options: .regularExpression)
+    }
+}
+
+/// What Glances warns about now, from its `alert` list. That list also has what is over.
+func glancesWarnings(_ list: [Any]) -> [String] {
+    let names = ["CPU_TOTAL": "CPU", "CPU_IOWAIT": "Disk wait", "MEM": "Memory", "MEMSWAP": "Swap", "LOAD": "Load"]
+    return list.compactMap { item -> String? in
+        let end: Any?, type: String?
+        if let item = item as? [String: Any] {
+            (end, type) = (item["end"], item["type"] as? String)
+        } else if let item = item as? [Any], item.count > 3 {   // version 3: [begin, end, state, type, ...]
+            (end, type) = (item[1], item[3] as? String)
+        } else {
+            return nil
+        }
+        guard let end = (end as? NSNumber)?.doubleValue, end < 0, let type else { return nil }
+        return names[type] ?? type
+    }
+}
+
+/// Names from the states of Home Assistant.
+enum HomeAssistantNames {
+    static func updates(_ states: [[String: Any]]) -> [String] {
+        states.filter { id($0).hasPrefix("update.") && $0["state"] as? String == "on" }
+            .map { name($0, without: [" update"]) }.sorted()
+    }
+
+    /// Batteries at 20% or less, the emptiest first. nil without any battery.
+    static func lowBatteries(_ states: [[String: Any]]) -> [String]? {
+        var levels: [String: Double] = [:]
+        var known = false
+        for entity in states where attributes(entity)["device_class"] as? String == "battery" {
+            guard let state = entity["state"] as? String else { continue }
+            let name = name(entity, without: [" battery level", " battery"])
+            if id(entity).hasPrefix("binary_sensor."), ["on", "off"].contains(state) {
+                known = true   // "on" means low; it has no level
+                if state == "on", levels[name] == nil { levels[name] = -1 }
+            } else if id(entity).hasPrefix("sensor."), let level = Double(state), level.isFinite {
+                known = true
+                if level <= 20 { levels[name] = level }
+            }
+        }
+        guard known else { return nil }
+        return levels.sorted { ($0.value, $0.key) < ($1.value, $1.key) }
+            .map { $0.value < 0 ? $0.key : "\($0.key) \(Int($0.value))%" }
+    }
+
+    private static func id(_ entity: [String: Any]) -> String { entity["entity_id"] as? String ?? "" }
+    private static func attributes(_ entity: [String: Any]) -> [String: Any] { entity["attributes"] as? [String: Any] ?? [:] }
+
+    private static func name(_ entity: [String: Any], without endings: [String]) -> String {
+        let name = attributes(entity)["friendly_name"] as? String ?? id(entity)
+        for ending in endings where name.lowercased().hasSuffix(ending) && name.count > ending.count {
+            return String(name.dropLast(ending.count))
+        }
+        return name
+    }
+}
+
+/// The name of a container, from Docker's list.
+func containerName(_ container: [String: Any]) -> String {
+    let name = (container["Names"] as? [String])?.first.map { $0.hasPrefix("/") ? String($0.dropFirst()) : $0 }
+    return name ?? (container["Id"] as? String).map { String($0.prefix(12)) } ?? "Container"
+}
+
+/// How much of a UGREEN NAS is in use, from `taskmgr/stat/get_all`, or from the shorter `stat/overview`.
+struct UGreenUse: Equatable {
+    let cpu: Double?
+    let memory: Double?
+    /// In bytes. nil when only the percentage is known.
+    let memoryUsed: Double?
+    let memoryTotal: Double?
+
+    init(_ answer: Any?) {
+        let data = (answer as? [String: Any])?["data"] as? [String: Any]
+        let overview = data?["overview"] as? [String: Any]
+        func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init) }
+        /// The overview has a list for each part, the part itself has one named "series".
+        func percent(_ part: String) -> Double? {
+            let lists = [overview?[part], (data?[part] as? [String: Any])?["series"]]
+            return lists.lazy.compactMap { number((($0 as? [[String: Any]])?.first ?? $0 as? [String: Any])?["used_percent"]) }.first
+        }
+        let structure = (data?["mem"] as? [String: Any])?["structure"] as? [String: Any]
+        if let used = number(structure?["used"]), let total = number(structure?["total"]), total > 0 {
+            (memoryUsed, memoryTotal) = (used, total)
+            memory = percent("mem") ?? used / total * 100
+        } else {
+            (memoryUsed, memoryTotal) = (nil, nil)
+            memory = percent("mem")
+        }
+        cpu = percent("cpu")
+    }
 }

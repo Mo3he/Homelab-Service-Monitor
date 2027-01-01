@@ -44,7 +44,7 @@ struct MetricAlertsSettingsView: View {
                                         .foregroundStyle(.orange)
                                         .frame(width: 24)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.label)
+                                        Text(metricTitle(entry.label))
                                             .font(.subheadline)
                                         Text(conditionDescription(entry.rule))
                                             .font(.caption)

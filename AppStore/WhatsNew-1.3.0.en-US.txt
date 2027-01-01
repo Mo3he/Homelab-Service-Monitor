@@ -1,0 +1,29 @@
+CHOOSE YOUR OWN COLORS
+Decide when a value turns yellow, orange or red, or turn colors off. Tap any value, then Colors.
+
+SEE WHAT NEEDS ATTENTION
+• Home Assistant names the devices with low batteries and the updates that are waiting
+• Portainer names stopped and unhealthy containers
+• Nginx Proxy Manager shows which certificate expires next
+• UniFi names the devices that are offline
+• Show problems first, or keep the values in your own order
+
+MORE FROM YOUR SERVERS
+• UGREEN: processor and memory use
+• Glances: every disk, network traffic and the hottest sensor
+• Proxmox: offline nodes, storage and failed backups
+• Sonarr and Radarr: the problems they report
+• AdGuard Home: whether protection is on
+
+MORE SYSTEMS SUPPORTED
+Pi-hole 6, TrueNAS 26, and UniFi consoles such as the Dream Machine.
+
+FIXES
+• More reliable iCloud sync: deleted services stay deleted, and your groups keep their order. For this to work, install 1.3.0 on all your devices.
+• Proxmox no longer shows an HTTP 501 error
+• OpenWrt now shows when the internet connection is down
+• qBittorrent shows the right torrent counts
+• Certificates that expire soon are now counted
+• The Vaultwarden admin token now works
+
+Thank you to everyone who reported a problem!

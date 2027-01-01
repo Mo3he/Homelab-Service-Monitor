@@ -33,6 +33,8 @@ final class CloudSettingsSync {
         "hsm.groupOrder",
         "hsm.metricOrder",
         "hsm.hiddenMetrics",
+        "hsm.metricColors",
+        "hsm.problemsFirst",
         "hsm.summarySchedules"
     ]
 
@@ -49,6 +51,8 @@ final class CloudSettingsSync {
         "globalOfflineNotificationsEnabled",
         "hsm.groupOrder", "hsm.metricOrder", "hsm.hiddenMetrics", "hsm.summarySchedules"
     ]
+    /// Exception to (1): the order in iCloud is one that the user made, so a device that joins takes it over.
+    nonisolated private static let preferCloudOnFirstSyncKeys: Set<String> = ["hsm.groupOrder"]
 
     private let defaults = UserDefaults.standard
     private let groupDefaults = UserDefaults(suiteName: "group.net.mohome.hsm")
@@ -59,6 +63,11 @@ final class CloudSettingsSync {
     private var lastSynced: [String: Any] = [:]
     private var isApplyingRemote = false
     private var started = false
+    /// False until iCloud was read once. Writing before that put the old values of this device over newer ones,
+    /// and a device without a group order even deleted the one in iCloud.
+    private var hasPulled = false
+    /// The values at launch, to notice what the user changes before iCloud was read.
+    private var atLaunch: [String: Any] = [:]
 
     private init() {}
 
@@ -88,7 +97,10 @@ final class CloudSettingsSync {
         // Seeding the snapshot from the CLOUD values (not local) is what makes the push pass
         // below upload local settings iCloud has never seen — e.g. the first run of this
         // build on an existing install.
-        for key in Self.syncedKeys { lastSynced[key] = icloud.object(forKey: key) }
+        for key in Self.syncedKeys {
+            lastSynced[key] = icloud.object(forKey: key)
+            atLaunch[key] = defaults.object(forKey: key)
+        }
         icloud.synchronize()
         // Give iCloud a brief window to deliver any already-existing remote values (the
         // external-change observer above is already registered, so a same-window
@@ -101,6 +113,7 @@ final class CloudSettingsSync {
             try? await Task.sleep(for: .seconds(2))
             guard let self else { return }
             self.pullRemote(changedKeys: nil)   // adopts newer remote values, updating the snapshot
+            self.hasPulled = true
             self.pushLocalChanges()             // uploads keys where local still differs from cloud
         }
     }
@@ -108,17 +121,14 @@ final class CloudSettingsSync {
     // MARK: - Push (local -> iCloud)
 
     private func pushLocalChanges() {
-        guard !isApplyingRemote, UserDefaults.standard.bool(forKey: "icloudSyncEnabled") else { return }
+        guard hasPulled, !isApplyingRemote, UserDefaults.standard.bool(forKey: "icloudSyncEnabled") else { return }
         var pushed = false
         for key in Self.syncedKeys {
             let current = defaults.object(forKey: key)
-            guard !Self.plistEqual(current, lastSynced[key]) else { continue }
+            // The app never removes one of these: nothing here only means that this device has no choice of its own.
+            guard let current, !Self.plistEqual(current, lastSynced[key]) else { continue }
             let now = Date().timeIntervalSince1970
-            if let current {
-                icloud.set(current, forKey: key)
-            } else {
-                icloud.removeObject(forKey: key)
-            }
+            icloud.set(current, forKey: key)
             icloud.set(now, forKey: Self.remoteTimestampKey(key))
             defaults.set(now, forKey: Self.localTimestampKey(key))
             lastSynced[key] = current
@@ -144,11 +154,14 @@ final class CloudSettingsSync {
         for key in candidates {
             let remoteTs = icloud.double(forKey: Self.remoteTimestampKey(key))
             let localTs = defaults.double(forKey: Self.localTimestampKey(key))
-            guard remoteTs > localTs else { continue }
-            let remoteValue = icloud.object(forKey: key)
+            guard let remoteValue = icloud.object(forKey: key) else { continue }
+            guard remoteTs > localTs || defaults.object(forKey: key) == nil else { continue }
+            // Changed since the launch: newer than anything in iCloud. The push that follows sends it.
+            if !hasPulled, !Self.plistEqual(defaults.object(forKey: key), atLaunch[key]) { continue }
             if Self.preferLocalOnFirstSyncKeys.contains(key) {
                 let localValue = defaults.object(forKey: key)
-                if localTs == 0, localValue != nil {
+                if localTs == 0, localValue != nil,
+                   !Self.preferCloudOnFirstSyncKeys.contains(key) || Self.isEffectivelyEmpty(remoteValue) {
                     // First sync for this key, and this device already has an explicit value —
                     // keep it. pushLocalChanges(), called right after pullRemote in start(),
                     // pushes it out with a fresh timestamp so it wins on other devices too.
@@ -167,11 +180,8 @@ final class CloudSettingsSync {
                 }
             }
             isApplyingRemote = true
-            if let remoteValue {
-                defaults.set(remoteValue, forKey: key)
-            } else {
-                defaults.removeObject(forKey: key)
-            }
+            defaults.set(remoteValue, forKey: key)
+            atLaunch[key] = remoteValue
             defaults.set(remoteTs, forKey: Self.localTimestampKey(key))
             isApplyingRemote = false
             lastSynced[key] = remoteValue
@@ -204,6 +214,7 @@ final class CloudSettingsSync {
     func resyncNow() {
         icloud.synchronize()
         pullRemote(changedKeys: nil)
+        hasPulled = true
         pushLocalChanges()
     }
 

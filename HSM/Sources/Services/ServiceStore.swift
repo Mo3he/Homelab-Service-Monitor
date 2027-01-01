@@ -29,28 +29,12 @@ final class ServiceStore: ObservableObject {
 
     // MARK: - Deletion tombstones
     //
-    // `mergeFromiCloud` is otherwise a pure union merge (it only ever adds/updates services
-    // it sees in the remote payload) — a device that already has a service locally has no way
-    // to learn another device deleted it, so it keeps re-pushing it back to iCloud forever.
-    // Deletions are tracked as explicit {id, deletedAt} tombstones, synced under their own key
-    // and merged additively (unlike the services list, absence from a tombstone payload means
-    // nothing — only *presence* triggers a removal), so a fresh device with an empty local list
-    // never wipes anyone else's services: it has no tombstones of its own, and none of the
-    // remote services it pulls are tombstoned either.
+    // The list alone cannot tell another device that a service was deleted: a device that still has
+    // it would keep bringing it back. So deletions are kept as {id, deletedAt}, synced under their
+    // own key. They are only ever added up (see `ServiceSync`), and only their presence removes a
+    // service, so a new device with an empty list never wipes anyone else's services.
     private let tombstonesKey = "hsm.deletedServices.v1"
     private var tombstones: [UUID: Date] = [:]
-    /// Tombstone snapshot as of the last iCloud push, gating pushes the same way
-    /// `lastCloudDefinitions` gates the services push.
-    private var lastCloudTombstones: [UUID: Date]?
-    private struct Tombstone: Codable {
-        let id: UUID
-        let deletedAt: Date
-    }
-    /// How long a tombstone is kept around before being pruned. Long enough to reach any
-    /// device that hasn't opened the app in a while; once pruned, a device that still has
-    /// the service locally will simply stop getting it removed — by then every other device
-    /// has long since dropped it too, so there's nothing left to resurrect it.
-    private static let tombstoneRetention: TimeInterval = 90 * 24 * 60 * 60
 
     private init() {
         NotificationCenter.default.addObserver(
@@ -61,7 +45,7 @@ final class ServiceStore: ObservableObject {
             let reason = notification.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
             if reason == NSUbiquitousKeyValueStoreServerChange ||
                reason == NSUbiquitousKeyValueStoreInitialSyncChange {
-                Task { @MainActor in self.mergeFromiCloud() }
+                Task { @MainActor in self.syncWithiCloud() }
             }
         }
         icloud.synchronize()
@@ -138,8 +122,7 @@ final class ServiceStore: ObservableObject {
     /// or the next externally-triggered change notification.
     func resyncWithiCloud() {
         icloud.synchronize()
-        mergeFromiCloud()
-        save()
+        syncWithiCloud()
     }
 
     /// DEMO: replaces the in-memory list without writing to Keychain or UserDefaults.
@@ -154,11 +137,9 @@ final class ServiceStore: ObservableObject {
     /// changes: save() runs after every status check, and invalidateAndCancel() on every save
     /// kills in-flight checks and defeats TLS/connection reuse.
     private var lastTrustedHosts: Set<String>?
-    /// Definitions (volatile status fields zeroed) as of the last iCloud push. Status checks
-    /// mutate only volatile fields, which must not each trigger a KV push — the KV store
-    /// throttles frequent writers. Compared as structs (not re-encoded) so a routine
-    /// status-only save stays cheap. Starts nil each launch, so the first save of a session
-    /// always pushes once even if nothing changed — acceptable, since it's a single push.
+    /// Definitions (volatile status fields zeroed) as of the last sync with iCloud. Status checks
+    /// change only volatile fields, which must not each trigger a push: iCloud throttles frequent
+    /// writers. Starts nil at each launch, so that `load()` syncs once.
     private var lastCloudDefinitions: [Service]?
 
     private func save() {
@@ -176,47 +157,32 @@ final class ServiceStore: ObservableObject {
         // Write to UserDefaults (App Group suite when entitlements are active - see PAID_ACCOUNT above)
         defaults.set(data, forKey: key)
         syncTrustRegistryIfChanged()
-        // Push to iCloud only when service definitions changed. The payload still carries the
-        // volatile fields — this gates WHEN we push, not what. mergeFromiCloud resolves
-        // conflicts using `definitionRevision`, NOT these volatile fields, so a device that
-        // simply checks a service more often never "wins" a definition merge by accident.
-        //
-        // While the user has iCloud Sync disabled, `lastCloudDefinitions` is deliberately
-        // left stale (not updated) so the accumulated diff is detected and pushed the moment
-        // sync is re-enabled, rather than being silently absorbed as "no change."
-        if UserDefaults.standard.bool(forKey: "icloudSyncEnabled") {
-            let definitions = Self.definitionsOnly(sanitized)
-            if definitions != lastCloudDefinitions {
-                lastCloudDefinitions = definitions
-                icloud.set(data, forKey: key)
-                icloud.synchronize()
-            }
-        }
         persistTombstones()
+        // While the user has iCloud Sync disabled, `lastCloudDefinitions` is deliberately left
+        // stale, so that the changes are found when sync is enabled again.
+        guard UserDefaults.standard.bool(forKey: "icloudSyncEnabled") else { return }
+        let definitions = Self.definitionsOnly(sanitized)
+        guard definitions != lastCloudDefinitions else { return }
+        // At launch nothing was changed here yet: this list may be old, so it is only combined.
+        syncWithiCloud(changedHere: lastCloudDefinitions != nil)
     }
 
-    /// Prunes expired tombstones, writes the remainder locally, and pushes to iCloud when
-    /// they've changed since the last push (same gating pattern as the services list).
     private func persistTombstones() {
-        let cutoff = Date().addingTimeInterval(-Self.tombstoneRetention)
-        tombstones = tombstones.filter { $0.value > cutoff }
-        let list = tombstones.map { Tombstone(id: $0.key, deletedAt: $0.value) }
-        guard let data = try? encoder.encode(list) else { return }
+        guard let data = try? encoder.encode(tombstoneList) else { return }
         defaults.set(data, forKey: tombstonesKey)
-        guard UserDefaults.standard.bool(forKey: "icloudSyncEnabled") else { return }
-        if tombstones != lastCloudTombstones {
-            lastCloudTombstones = tombstones
-            icloud.set(data, forKey: tombstonesKey)
-            icloud.synchronize()
-        }
+    }
+
+    private var tombstoneList: [ServiceSync.Deletion] {
+        tombstones.map { ServiceSync.Deletion(id: $0.key, deletedAt: $0.value) }
+    }
+
+    private func decodeTombstones(_ data: Data?) -> [UUID: Date] {
+        guard let data, let list = try? decoder.decode([ServiceSync.Deletion].self, from: data) else { return [:] }
+        return Dictionary(list.map { ($0.id, $0.deletedAt) }, uniquingKeysWith: max)
     }
 
     private func loadTombstones() {
-        guard let data = defaults.data(forKey: tombstonesKey),
-              let list = try? decoder.decode([Tombstone].self, from: data)
-        else { return }
-        let cutoff = Date().addingTimeInterval(-Self.tombstoneRetention)
-        tombstones = Dictionary(list.filter { $0.deletedAt > cutoff }.map { ($0.id, $0.deletedAt) }, uniquingKeysWith: max)
+        tombstones = decodeTombstones(defaults.data(forKey: tombstonesKey))
     }
 
     /// Reloads the TLS-trust registry and invalidates URLSessions, but only when the set of
@@ -249,91 +215,56 @@ final class ServiceStore: ObservableObject {
         list.map(normalizedForComparison)
     }
 
-    private func mergeFromiCloud() {
-        // Pull remote tombstones first (union with local — a tombstone is never removed by
-        // merging, only added or its timestamp bumped) so they can filter the services merge
-        // below regardless of whether the deleting device's push has arrived yet.
-        if let tData = icloud.data(forKey: tombstonesKey),
-           let remoteTombstones = try? decoder.decode([Tombstone].self, from: tData) {
-            for t in remoteTombstones {
-                tombstones[t.id] = max(tombstones[t.id] ?? .distantPast, t.deletedAt)
-            }
+    /// Combines this device's list and deletions with those in iCloud, and writes to iCloud only
+    /// what is out of date there. Always reads before it writes: a device that was away for a while
+    /// used to overwrite the newer list, and the deletions of the other devices, with its own.
+    /// `changedHere`: the user just changed the list, so also push what `isOutdated` leaves out (the order).
+    private func syncWithiCloud(changedHere: Bool = false) {
+        let remoteTombstones = decodeTombstones(icloud.data(forKey: tombstonesKey))
+        tombstones = ServiceSync.combine(tombstones, remoteTombstones)
+        persistTombstones()
+
+        let remoteData = icloud.data(forKey: key)
+        let remote = remoteData.flatMap { try? decoder.decode([Service].self, from: $0) }
+        let own = Set(services.map(\.id))
+        let merged = ServiceSync.merge(local: services, remote: remote ?? [], deletions: tombstones).map { service in
+            // Credentials are never in the list; they come from the Keychain.
+            guard !own.contains(service.id) || service.definitionRevision != definitionRevision(of: service.id) else { return service }
+            var copy = service
+            copy.apiKey   = KeychainHelper.load(account: keychainKey("apikey",   id: service.id))
+            copy.username = KeychainHelper.load(account: keychainKey("username", id: service.id))
+            copy.password = KeychainHelper.load(account: keychainKey("password", id: service.id))
+            return copy
+        }
+        if merged != services {
+            services = merged
+            // Can bring or remove trusted hosts.
+            syncTrustRegistryIfChanged()
         }
 
-        guard let data = icloud.data(forKey: key),
-              let remote = try? decoder.decode([Service].self, from: data)
-        else {
-            persistTombstones()
-            return
-        }
-
-        var merged = services
-        for var remoteService in remote {
-            remoteService.apiKey   = KeychainHelper.load(account: keychainKey("apikey",   id: remoteService.id))
-            remoteService.username = KeychainHelper.load(account: keychainKey("username", id: remoteService.id))
-            remoteService.password = KeychainHelper.load(account: keychainKey("password", id: remoteService.id))
-
-            if let localIdx = merged.firstIndex(where: { $0.id == remoteService.id }) {
-                let local = merged[localIdx]
-                // Resolve using `definitionRevision`, NOT `lastChecked`: lastChecked advances
-                // on every status poll independent of definition edits, so a device that
-                // simply checks a service more often would otherwise always "win" and starve
-                // definition edits made on other devices.
-                let useRemote: Bool
-                switch (local.definitionRevision, remoteService.definitionRevision) {
-                case (.none, .some): useRemote = true
-                case (.some, .none): useRemote = false
-                case (.some(let l), .some(let r)): useRemote = r > l
-                case (.none, .none): useRemote = false
-                }
-                if useRemote {
-                    var updated = remoteService.keepingNewerFields(of: local)
-                    updated.status         = local.status
-                    updated.latencyMs      = local.latencyMs
-                    updated.lastChecked    = local.lastChecked
-                    updated.httpStatusCode = local.httpStatusCode
-                    merged[localIdx] = updated
-                }
-            } else {
-                // Never inherit another device's live status for a service new to THIS device.
-                // "online" is a per-device, per-network-path assessment (this device may not even
-                // be able to reach it), so treating a synced status as an established local
-                // baseline lets the very first local check — which on a fresh install commonly
-                // fails simply because the Local Network permission prompt hasn't been resolved
-                // yet — read as a genuine "went offline" transition and fire a false notification
-                // before this device has ever verified anything itself.
-                var newService = remoteService
-                newService.status         = .unknown
-                newService.lastChecked    = nil
-                newService.latencyMs      = nil
-                newService.httpStatusCode = nil
-                merged.append(newService)
-            }
-        }
-
-        // Drop anything tombstoned — covers both a service just adopted from `remote` above
-        // and one this device already had locally that another device deleted, whose smaller
-        // array may not even have reached this device yet. An edit made after the deletion
-        // (definitionRevision newer than the tombstone) wins over the tombstone, so a
-        // delete/re-add race resolves in favor of the re-add rather than silently vanishing.
-        merged.removeAll { svc in
-            guard let deletedAt = tombstones[svc.id] else { return false }
-            return (svc.definitionRevision ?? .distantPast) <= deletedAt
-        }
-
-        services = merged
-        // A remote merge can introduce or remove trusted hosts — keep the registry current.
-        syncTrustRegistryIfChanged()
         let sanitized = merged.map { s -> Service in
             var copy = s; copy.apiKey = nil; copy.username = nil; copy.password = nil; return copy
         }
-        if let data = try? encoder.encode(sanitized) {
-            defaults.set(data, forKey: key)
-            // Local now matches the cloud; record that so the next status-only save
-            // doesn't echo a push back.
-            lastCloudDefinitions = Self.definitionsOnly(sanitized)
+        guard let data = try? encoder.encode(sanitized) else { return }
+        defaults.set(data, forKey: key)
+        lastCloudDefinitions = Self.definitionsOnly(sanitized)
+
+        var pushed = false
+        // A list that cannot be read may come from a newer version: leave it until the user changes something.
+        let isUnreadable = remoteData != nil && remote == nil
+        if changedHere || (!isUnreadable && ServiceSync.isOutdated(remote: remote ?? [], comparedWith: merged)) {
+            icloud.set(data, forKey: key)
+            pushed = true
         }
-        persistTombstones()
+        if tombstones != remoteTombstones, let data = try? encoder.encode(tombstoneList) {
+            icloud.set(data, forKey: tombstonesKey)
+            pushed = true
+        }
+        if pushed { icloud.synchronize() }
+    }
+
+    private func definitionRevision(of id: UUID) -> Date? {
+        services.first { $0.id == id }?.definitionRevision
     }
 
     private func load() {

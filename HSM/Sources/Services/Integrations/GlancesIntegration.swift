@@ -12,6 +12,9 @@ struct GlancesIntegration: ServiceIntegration {
         async let net     = fetchJSON(url: URL(string: "\(api)/network")!)
         async let swap    = fetchJSON(url: URL(string: "\(api)/memswap")!)
         async let sensors = fetchJSON(url: URL(string: "\(api)/sensors")!)
+        async let alerts  = fetchJSON(url: URL(string: "\(api)/alert")!)
+        async let containers = fetchJSON(url: URL(string: "\(api)/containers")!)
+        async let uptime  = fetchData(url: URL(string: "\(api)/uptime")!)
 
         var metrics: [ServiceMetric] = []
 
@@ -37,19 +40,16 @@ struct GlancesIntegration: ServiceIntegration {
             ))
         }
 
-        let disks = (try? await fs as? [[String: Any]]) ?? []
-        if let root = disks.first(where: { ($0["mnt_point"] as? String) == "/" }) ?? disks.first,
-           let pct = root["percent"] as? Double {
-            let used  = (root["used"]  as? Int).map { formatBytes($0) } ?? ""
-            let size  = (root["size"]  as? Int).map { formatBytes($0) } ?? ""
+        let disks = GlancesDisk.list((try? await fs as? [[String: Any]]) ?? [])
+        for disk in disks {
             metrics.append(ServiceMetric(
-                label: "Disk",
-                value: size.isEmpty ? String(format: "%.1f%%", pct) : "\(used) / \(size)",
+                label: disk.label,
+                value: disk.size > 0 ? "\(formatBytes(disk.used)) / \(formatBytes(disk.size))" : String(format: "%.1f%%", disk.percent),
                 icon: "internaldrive",
-                color: gaugeColor(pct, warn: 80, crit: 95)
+                color: gaugeColor(disk.percent, warn: 80, crit: 95)
             ))
         }
-        if let fullest = FullestDisk(disks) {
+        if disks.count > 1, let fullest = disks.max(by: { ($0.percent, $1.path) < ($1.percent, $0.path) }) {
             metrics.append(ServiceMetric(
                 label: "Fullest disk",
                 value: String(format: "%.0f%% ", fullest.percent) + fullest.path,
@@ -69,13 +69,10 @@ struct GlancesIntegration: ServiceIntegration {
             ))
         }
 
-        if let nets = try? await net as? [[String: Any]],
-           let iface = nets.first(where: { ($0["interface_name"] as? String)?.hasPrefix("eth") == true || ($0["interface_name"] as? String)?.hasPrefix("en") == true }) ?? nets.first {
-            let rx = (iface["rx"] as? Int).map { formatBytesPerSec($0) } ?? "0"
-            let tx = (iface["tx"] as? Int).map { formatBytesPerSec($0) } ?? "0"
+        if let nets = try? await net as? [[String: Any]], let traffic = GlancesNetwork(nets) {
             metrics.append(ServiceMetric(
                 label: "Network",
-                value: "↓\(rx)  ↑\(tx)",
+                value: "↓\(formatBytesPerSec(traffic.received))  ↑\(formatBytesPerSec(traffic.sent))",
                 icon: "arrow.up.arrow.down",
                 color: .blue
             ))
@@ -93,34 +90,38 @@ struct GlancesIntegration: ServiceIntegration {
             ))
         }
 
-        if let sensorList = try? await sensors as? [[String: Any]] {
-            // Show up to 3 temperature sensors (CPU first, then others)
-            let temps = sensorList.filter {
-                let unit = $0["unit"] as? String ?? ""
-                let type_ = $0["type"] as? String ?? ""
-                return unit == "C" || type_.contains("temperature") || type_ == "temperature_core"
+        if let list = try? await sensors as? [[String: Any]] {
+            let temperatures = GlancesTemperatures(list)
+            if let cpu = temperatures.cpu {
+                metrics.append(ServiceMetric(label: "CPU temp", value: String(format: "%.0f°C", cpu.value), icon: "cpu",
+                                             color: gaugeColor(cpu.value, warn: cpu.warning, crit: cpu.critical),
+                                             isAlert: cpu.value >= cpu.critical))
             }
-            let sorted = temps.sorted { a, b in
-                let aLabel = (a["label"] as? String ?? "").lowercased()
-                let bLabel = (b["label"] as? String ?? "").lowercased()
-                let aCPU = aLabel.contains("cpu") || aLabel.contains("core") || aLabel.contains("package")
-                let bCPU = bLabel.contains("cpu") || bLabel.contains("core") || bLabel.contains("package")
-                if aCPU != bCPU { return aCPU }
-                return aLabel < bLabel
+            if let other = temperatures.other {
+                metrics.append(ServiceMetric(label: "Hottest sensor", value: String(format: "%.0f°C ", other.value) + other.name,
+                                             icon: "thermometer.medium",
+                                             color: gaugeColor(other.value, warn: other.warning, crit: other.critical),
+                                             isAlert: other.value >= other.critical))
             }
-            for sensor in sorted.prefix(3) {
-                guard let label = sensor["label"] as? String,
-                      let value = sensor["value"] as? Double, value > 0 else { continue }
-                let icon = label.lowercased().contains("cpu") || label.lowercased().contains("core") || label.lowercased().contains("package")
-                    ? "cpu" : "thermometer.medium"
-                metrics.append(ServiceMetric(
-                    label: label,
-                    value: String(format: "%.0f°C", value),
-                    icon: icon,
-                    color: gaugeColor(value, warn: 70, crit: 85),
-                    isAlert: value >= 85
-                ))
-            }
+        }
+
+        if let list = try? await alerts as? [Any] {
+            let warnings = glancesWarnings(list)
+            metrics.append(ServiceMetric(label: "Warnings", value: UnifiDevices.text(warnings),
+                                         icon: warnings.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                         color: warnings.isEmpty ? .green : .orange, isAlert: !warnings.isEmpty, names: warnings))
+        }
+
+        if let list = try? await containers as? [[String: Any]], !list.isEmpty {
+            let running = list.filter { ["running", "healthy"].contains($0["status"] as? String ?? $0["Status"] as? String ?? "") }.count
+            metrics.append(ServiceMetric(label: "Containers", value: "\(running) running / \(list.count) total",
+                                         icon: "shippingbox.fill", color: .secondary))
+        }
+
+        // "5 days, 14:55:40", with the quotes.
+        if let data = try? await uptime, let text = try? JSONDecoder().decode(String.self, from: data), !text.isEmpty {
+            metrics.append(ServiceMetric(label: "Uptime", value: text.replacingOccurrences(of: #":\d\d$"#, with: "", options: .regularExpression),
+                                         icon: "clock.fill", color: .secondary))
         }
 
         return metrics
@@ -159,13 +160,14 @@ struct GlancesIntegration: ServiceIntegration {
         let kb = Double(bytes) / 1024
         let mb = kb / 1024
         let gb = mb / 1024
+        if gb >= 1024 { return String(format: "%.1f TB", gb / 1024) }
         if gb >= 1  { return String(format: "%.1f GB", gb) }
         if mb >= 1  { return String(format: "%.0f MB", mb) }
         return String(format: "%.0f KB", kb)
     }
 
-    private func formatBytesPerSec(_ bps: Int) -> String {
-        let kb = Double(bps) / 1024
+    private func formatBytesPerSec(_ bps: Double) -> String {
+        let kb = bps / 1024
         let mb = kb / 1024
         if mb >= 1  { return String(format: "%.1f MB/s", mb) }
         return String(format: "%.0f KB/s", kb)

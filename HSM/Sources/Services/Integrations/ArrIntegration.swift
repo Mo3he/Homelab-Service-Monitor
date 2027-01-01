@@ -31,7 +31,7 @@ struct ArrIntegration: ServiceIntegration {
             let health = ArrHealth(items)
             metrics.append(ServiceMetric(label: "Problems", value: health.text,
                                          icon: health.messages.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                         color: health.messages.isEmpty ? .green : health.hasError ? .red : .orange, isAlert: health.hasError))
+                                         color: health.messages.isEmpty ? .green : health.hasError ? .red : .orange, isAlert: health.hasError, names: health.messages))
         }
 
         if let items = try? await itemsResult as? [[String: Any]] {

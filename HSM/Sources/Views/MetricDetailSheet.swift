@@ -1,12 +1,37 @@
 import SwiftUI
 
 struct MetricDetailSheet: View {
-    let metric: ServiceMetric
+    private let opened: ServiceMetric
     let serviceName: String
     let serviceID: UUID
     @ObservedObject var vm: HomeViewModel
+    @ObservedObject private var live = LiveDataStore.shared
     @State private var configuringAlert = false
+    @State private var configuringColors = false
     @Environment(\.dismiss) private var dismiss
+
+    init(metric: ServiceMetric, serviceName: String, serviceID: UUID, vm: HomeViewModel) {
+        opened = metric
+        self.serviceName = serviceName
+        self.serviceID = serviceID
+        self.vm = vm
+    }
+
+    /// As it is now: a new limit changes its colour while this is open.
+    private var metric: ServiceMetric { live.metrics[serviceID]?.first { $0.label == opened.label } ?? opened }
+
+    private var colorRule: MetricColorRule? { MetricColorRules.rule(serviceID, opened.label) }
+    /// "Up to date" has no number now, but may have had one before.
+    private var hasNumber: Bool {
+        MetricReading(metric.value) != nil || history.contains { MetricReading($0.value) != nil }
+    }
+    private var colorText: String {
+        guard let colorRule else { return "Automatic" }
+        return colorRule.isOff == true ? "Off" : "My limits"
+    }
+    private func limitText(_ rule: MetricColorRule, _ level: MetricColorRule.Level) -> String? {
+        rule[level].map { "\(rule.higherIsWorse ? "\u{2265}" : "\u{2264}") \(formatThresholdValue($0))\(rule.unit.isEmpty || rule.unit == "%" ? "" : " ")\(rule.unit)" }
+    }
 
     private var history: [MetricSnapshot] {
         MetricHistoryStore.shared.snapshots(serviceID: serviceID, label: metric.label)
@@ -85,11 +110,11 @@ struct MetricDetailSheet: View {
                                 .foregroundStyle(metric.color)
                         }
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(metric.label)
+                            Text(metric.title)
                                 .font(.headline)
                             Text(metric.value)
                                 .font(.title2.monospacedDigit().bold())
-                                .foregroundStyle(metric.isAlert ? metric.color : .primary)
+                                .foregroundStyle(metric.alertTextColor ?? .primary)
                             if history.count >= 3 {
                                 let t = trendDirection
                                 HStack(spacing: 4) {
@@ -115,6 +140,24 @@ struct MetricDetailSheet: View {
                         }
                     }
                     .buttonStyle(.wholeRow)
+                    Button { configuringColors = true } label: {
+                        HStack {
+                            Label("Colors", systemImage: "paintpalette")
+                            Spacer()
+                            Text(colorText).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
+                        }
+                    }
+                    .buttonStyle(.wholeRow)
+                }
+
+                // The value names only the first few.
+                if metric.names.count > 1 {
+                    Section("All \(metric.names.count)") {
+                        ForEach(Array(metric.names.enumerated()), id: \.offset) { _, name in
+                            Text(name).textSelection(.enabled)
+                        }
+                    }
                 }
 
                 if graphValues.count >= 3, Set(graphValues).count > 1 {
@@ -150,7 +193,7 @@ struct MetricDetailSheet: View {
                 }
 
                 // Description
-                if let desc = MetricDescriptions.description(for: metric.label) {
+                if let desc = MetricDescriptions.description(for: metric.title) {
                     Section("About this metric") {
                         Text(desc)
                             .font(.body)
@@ -159,7 +202,22 @@ struct MetricDetailSheet: View {
                 }
 
                 // Thresholds
-                if let thresholds = MetricDescriptions.thresholds(for: metric.label) {
+                if colorRule?.isOff == true {
+                    EmptyView()
+                } else if let rule = colorRule {
+                    Section("My limits") {
+                        ForEach(MetricColorRule.Level.allCases, id: \.self) { level in
+                            if let text = limitText(rule, level) {
+                                HStack(spacing: 10) {
+                                    Circle().fill(level.color).frame(width: 8, height: 8).accessibilityHidden(true)
+                                    Text(level.rawValue.capitalized).font(.subheadline)
+                                    Spacer()
+                                    Text(text).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                } else if let thresholds = MetricDescriptions.thresholds(for: metric.title) {
                     Section("Thresholds") {
                         ForEach(thresholds, id: \.label) { t in
                             HStack(spacing: 10) {
@@ -194,6 +252,9 @@ struct MetricDetailSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .sheet(isPresented: $configuringColors) {
+                MetricColorSheet(metric: metric, hasNumber: hasNumber, serviceID: serviceID, vm: vm)
+            }
             .sheet(isPresented: $configuringAlert) {
                 MetricAlertConfigSheet(metric: metric, serviceID: serviceID, vm: vm)
             }
@@ -211,6 +272,7 @@ enum MetricDescriptions {
     }
 
     static func description(for label: String) -> String? {
+        if label.hasPrefix("Disk /") { return "Storage space used on this disk." }
         switch label.lowercased() {
         case "cpu":               return "Current processor utilization across all cores. High sustained CPU usage can cause slowdowns and instability."
         case "ram":               return "How much physical memory is in use. When RAM fills up, the system may start swapping to disk, significantly slowing performance."
@@ -224,6 +286,13 @@ enum MetricDescriptions {
         case "wan ip":            return "The public IP address assigned to the WAN interface."
         case "active interfaces": return "Number of network interfaces currently up and active on the device."
         case "dhcp clients":      return "Number of devices currently assigned IP addresses via DHCP."
+        case "cpu temp":          return "The hottest part of the processor."
+        case "hottest sensor":    return "The hottest of all other sensors, such as those of disks."
+        case "warnings":          return "What Glances warns about now, such as high processor or memory use."
+        case "containers":        return "Containers that Glances sees on this device."
+        case "low batteries":     return "Devices in Home Assistant with 20% battery or less."
+        case "next expiry":       return "Days until the next certificate ends. Nginx Proxy Manager renews its own 30 days before, so fewer days mean that a renewal failed."
+        case "unhealthy":         return "Containers that run, but whose health check fails."
         case "version":           return "The software version currently running on this service."
         case "active streams":    return "Number of media streams currently being played to clients."
         case "transcoding":       return "Number of streams being re-encoded on-the-fly. Transcoding is CPU-intensive; direct play is preferred."
@@ -243,7 +312,7 @@ enum MetricDescriptions {
         case "entities":          return "Total number of entities registered in Home Assistant. Entities represent devices, sensors, and services."
         case "lights":            return "Home Assistant light entities - shows how many are currently on vs total."
         case "switches":          return "Home Assistant switch entities - shows how many are currently on vs total."
-        case "binary_sensors":    return "Home Assistant binary sensors (on/off sensors like door contacts, motion detectors)."
+        case "binary sensors":    return "Home Assistant binary sensors (on/off sensors like door contacts, motion detectors)."
         case "unavailable":       return "Entities in an unavailable state, usually due to a disconnected device or integration error. A few are normal; set an alert on the number to notice more."
         case "updates available": return "Home Assistant integrations, add-ons, or core components with available updates."
         case "blocked today":     return "Number of DNS requests blocked today by Pi-hole. Blocked queries are typically ads and tracking domains."

@@ -137,7 +137,7 @@ final class HomeViewModel: ObservableObject {
             object: nil, queue: .main
         ) { [weak self] notification in
             guard let keys = notification.userInfo?[CloudSettingsSync.changedKeysUserInfoKey] as? [String],
-                  !Set(keys).isDisjoint(with: ["hsm.groupOrder", "hsm.metricOrder", "hsm.hiddenMetrics"])
+                  !Set(keys).isDisjoint(with: ["hsm.groupOrder", "hsm.metricOrder", "hsm.hiddenMetrics", MetricColorRules.key])
             else { return }
             Task { @MainActor in self?.reloadViewPreferences() }
         }
@@ -164,6 +164,7 @@ final class HomeViewModel: ObservableObject {
             if let id = UUID(uuidString: keyStr) { labels[id] = Set(hidden) }
         }
         live.hiddenMetricLabels = labels
+        live.recolor()
         objectWillChange.send()
     }
 
@@ -317,6 +318,7 @@ final class HomeViewModel: ObservableObject {
         live.remove(id: service.id)
         removeMetricOrder(for: service.id)
         MetricAlertStore.shared.removeAllRules(for: service.id)
+        MetricColorRules.removeAll(for: service.id)
         historyStore.remove(serviceID: service.id)
         uptimeStore.remove(serviceID: service.id)
         deleteSessions(for: service.id)
@@ -471,6 +473,18 @@ final class HomeViewModel: ObservableObject {
     func removeMetricAlert(serviceID: UUID, label: String) {
         MetricAlertStore.shared.removeRule(serviceID: serviceID, label: label)
         objectWillChange.send()
+    }
+
+    // MARK: - Metric colours
+
+    func setMetricColorRule(_ rule: MetricColorRule?, serviceID: UUID, label: String) {
+        MetricColorRules.set(rule, serviceID, label)
+        live.recolor()
+        objectWillChange.send()
+        // Only a check knows the colour that the app itself would choose.
+        if let service = services.first(where: { $0.id == serviceID }) {
+            Task { await checkAndFetch(service) }
+        }
     }
 
     // MARK: - Export / Import

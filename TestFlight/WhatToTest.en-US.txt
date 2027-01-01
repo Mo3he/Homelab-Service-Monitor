@@ -3,11 +3,25 @@ Many services were changed in this version. Please check the ones you use:
 - Does the service still connect, also after an hour? Press Test Connection once too.
 - Do the numbers match the service's own page?
 
+iCloud sync: services you had deleted could come back. Please install this version on all your devices, an older one can still bring them back. If old services are still there, delete them once more on one device.
+
 Most needed, because the connection is new:
 - Proxmox: nodes, storage, failed backups. It should no longer show HTTP 501.
 - Pi-hole 6: use the password of the web page, or an app password with two-factor login.
 - TrueNAS 25.04 and newer: use HTTPS. TrueNAS 26 revokes a key that arrives over plain HTTP.
 - UniFi: use a local account without two-factor login. Dream Machine and other consoles: port 443. UniFi OS Server: port 11443. Classic controller: port 8443.
+
+New in this build:
+- What's New appears once after the update. You can open it again in Settings, under About.
+- UGREEN NAS: RAM now shows how much is in use. Before, it often said only "installed". It should match the Task Manager of the NAS. If it still says "installed", please tell us the version of UGOS.
+- Glances shows every disk, not only one. If Glances runs in a container, it only knows the disks that the container can see.
+- Low batteries, updates and other lists: the page of the service shows all names. For more than six, tap the value.
+- Colors can be off for a value: tap it, then Colors, then Off.
+- Glances: network traffic is no longer 0, and the hottest part of the processor replaces three single cores.
+- Home Assistant names updates and low batteries, Portainer stopped and unhealthy containers, Nginx Proxy Manager the next certificate that expires.
+- Tap a value, then Colors: choose yourself from where it is yellow, orange or red.
+- Settings, Service list: the values in your order (as before), or problems first.
+- iCloud sync: the order of your groups now reaches your other devices. Install this build on all of them.
 
 Also changed: Nginx Proxy Manager, OpenWrt, qBittorrent, Vaultwarden, Home Assistant, Sonarr, Radarr, AdGuard Home, Portainer, Glances and GitHub.
 

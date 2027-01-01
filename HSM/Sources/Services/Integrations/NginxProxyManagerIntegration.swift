@@ -88,6 +88,12 @@ struct NginxProxyManagerIntegration: ServiceIntegration {
                     color: expiry.soon > 0 || expiry.unreadable > 0 ? .orange : .secondary,
                     isAlert: expiry.soon > 0
                 ))
+                if let next = NextCertificate(certs) {
+                    // It renews 30 days before the end, so fewer days mean that a renewal failed.
+                    metrics.append(ServiceMetric(label: "Next expiry", value: next.text, icon: "calendar.badge.clock",
+                                                 color: next.days < 7 ? .red : next.days < 30 ? .orange : .green,
+                                                 isAlert: next.days < 7))
+                }
             }
         } catch IntegrationError.authFailed {
             await NPMTokenCache.shared.evict(for: cacheKey)
